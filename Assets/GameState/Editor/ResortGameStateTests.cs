@@ -115,11 +115,48 @@ namespace ParadiseTycoon.GameState.Editor
             var settings = new ResortEconomySettings { startingEnergy = 27, maxEnergy = 60, startingGems = 11 };
             var state = new ResortGameState(directory, buildings, 123, settings);
             Assert.That(state.TrySaveBetweenWaves(), Is.True);
+            // Older version-2 saves have no reputation field.
+            File.WriteAllText(SavePath, File.ReadAllText(SavePath).Replace("\"reputation\":0,", ""));
             var restored = Open();
             Assert.That(restored.Coins, Is.EqualTo(123));
             Assert.That(restored.Energy, Is.EqualTo(27));
             Assert.That(restored.MaxEnergy, Is.EqualTo(60));
             Assert.That(restored.Gems, Is.EqualTo(11));
+            Assert.That(restored.Reputation, Is.Zero);
+        }
+
+        [Test]
+        public void PoolPurchaseRequiresReputationCoinsAndABetweenWaveSave()
+        {
+            var settings = new ResortEconomySettings { poolReputationThreshold = 4, poolPurchaseCost = 900 };
+            var state = new ResortGameState(directory, buildings, 899, settings);
+            Assert.That(state.TryPurchasePool(), Is.False);
+            Assert.That(state.TryBeginWave("unlock"), Is.True);
+            Assert.That(state.TryCompleteWave("unlock", 0, 4), Is.True);
+            Assert.That(state.TryCompleteWave("unlock", 0, 4), Is.False);
+            Assert.That(state.Reputation, Is.EqualTo(4));
+            Assert.That(state.TryPurchasePool(), Is.False, "The pool costs one more coin than the balance.");
+
+            Assert.That(state.TryBeginWave("funding"), Is.True);
+            Assert.That(state.TryCompleteWave("funding", 1), Is.True);
+            Assert.That(state.TryBeginWave("active"), Is.True);
+            Assert.That(state.TryPurchasePool(), Is.False, "The active wave locks the purchase.");
+            Assert.That(state.TryCompleteWave("active", 0), Is.True);
+
+            var blocked = Directory.CreateDirectory(SavePath + ".tmp");
+            Assert.That(state.TryPurchasePool(), Is.False);
+            Assert.That(state.Coins, Is.EqualTo(900));
+            Assert.That(state.GetBuildingLevel("pool", -1), Is.Zero);
+            blocked.Delete();
+
+            Assert.That(state.TryPurchasePool(), Is.True);
+            Assert.That(state.TryPurchasePool(), Is.False);
+            Assert.That(state.Coins, Is.Zero);
+            Assert.That(state.Reputation, Is.EqualTo(4));
+            var restored = new ResortGameState(directory, buildings, 899, settings);
+            Assert.That(restored.GetBuildingLevel("pool", -1), Is.EqualTo(1));
+            Assert.That(restored.Coins, Is.Zero);
+            Assert.That(restored.Reputation, Is.EqualTo(4));
         }
 
         [Test]
@@ -134,13 +171,23 @@ namespace ParadiseTycoon.GameState.Editor
             Assert.That(restored.CompletedWaves, Is.EqualTo(1));
         }
 
-        [Test]
-        public void VersionTwoKeepsCurrenciesBuildingLevelsAndCompletedWaves()
+        [TestCase(false)]
+        [TestCase(true)]
+        public void VersionTwoKeepsCurrenciesBuildingLevelsAndCompletedWaves(bool purchasedPool)
         {
-            string entries = string.Join(",", buildings.Select(b =>
-                $"{{\"id\":\"{b.BuildingId}\",\"level\":{(b.BuildingId == "hotel" ? 2 : b.InitialLevel)}}}"));
+            string entries = string.Join(",", buildings.Select(building =>
+            {
+                int level = building.BuildingId switch
+                {
+                    "hotel" => 2,
+                    "pool" when purchasedPool => 1,
+                    _ => building.InitialLevel
+                };
+                return $"{{\"id\":\"{building.BuildingId}\",\"level\":{level}}}";
+            }));
+            string reputation = purchasedPool ? "\"reputation\":7," : "";
             File.WriteAllText(SavePath, "{\"version\":2,\"coins\":731,\"gems\":11,\"energy\":27,\"maxEnergy\":60," +
-                $"\"buildings\":[{entries}],\"completedWaveIds\":[\"wave-001\"]}}");
+                $"{reputation}\"buildings\":[{entries}],\"completedWaveIds\":[\"wave-001\"]}}");
 
             var state = Open();
             Assert.That(state.Coins, Is.EqualTo(731));
@@ -148,6 +195,8 @@ namespace ParadiseTycoon.GameState.Editor
             Assert.That(state.Energy, Is.EqualTo(27));
             Assert.That(state.MaxEnergy, Is.EqualTo(60));
             Assert.That(state.GetBuildingLevel("hotel", -1), Is.EqualTo(2));
+            Assert.That(state.GetBuildingLevel("pool", -1), Is.EqualTo(purchasedPool ? 1 : 0));
+            Assert.That(state.Reputation, Is.EqualTo(purchasedPool ? 7 : 0));
             Assert.That(state.HasCompletedWave("wave-001"), Is.True);
             Assert.That(state.IsWaveActive, Is.False);
         }

@@ -19,6 +19,7 @@ namespace ParadiseTycoon.Hud
         PauseMenuController menu;
         HudLegacyPauseShortcut legacyPause;
         IBuildingUpgradeState state;
+        public event System.Action BuildRequested;
         public event System.Action UpgradeRequested;
         public Button PauseButton => pauseButton;
         public Button BuildButton => buildButton;
@@ -81,7 +82,14 @@ namespace ParadiseTycoon.Hud
         {
             if (PauseMenuController.Instance != null && PauseMenuController.Instance.isActiveAndEnabled) PauseMenuController.Instance.OpenPauseMenu();
         }
-        void PreviewBuild() { statusLabel.text = "Stavanie • ukážka rozhrania"; PlayClick(); }
+        void PreviewBuild()
+        {
+            if (BuildRequested != null)
+                BuildRequested.Invoke();
+            else
+                SetStatus("Stavanie • ukážka rozhrania");
+            PlayClick();
+        }
         public void SetCoins(int coins) =>
             coinsLabel.text = Mathf.Max(0, coins).ToString("N0", CultureInfo.GetCultureInfo("sk-SK"));
 

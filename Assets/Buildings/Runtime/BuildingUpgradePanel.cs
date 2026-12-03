@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using ParadiseTycoon.GameState;
 using TMPro;
 using UnityEngine;
 
@@ -26,31 +27,38 @@ namespace ParadiseTycoon.Buildings
             backdrop.onClick.AddListener(() => closeAction());
         }
 
-        internal void Show(ResortBuilding building, int coins, bool waveActive, bool confirming, string message)
+        internal void Show(ResortBuilding building, IBuildingUpgradeState state, bool confirming, string message)
         {
             var currentService = building.CurrentService;
             var nextService = building.GetLevel(building.Level + 1);
             bool built = currentService != null;
-            bool hasUpgrade = built && nextService != null;
-            int missing = hasUpgrade ? Mathf.Max(0, nextService.Cost - coins) : 0;
+            var resort = state as ResortGameState;
+            bool poolSite = building.IsPoolSite && resort != null;
+            int reputationMissing = poolSite ? resort.PoolReputationMissing : 0;
+            bool showPurchase = nextService != null && (built || (poolSite && reputationMissing == 0));
+            int cost = showPurchase ? (poolSite ? resort.PoolPurchaseCost : nextService.Cost) : 0;
+            int missing = showPurchase ? Mathf.Max(0, cost - state.Coins) : 0;
 
             title.text = building.DisplayName;
             current.text = built
                 ? $"Úroveň {building.Level}  •  {Service(currentService)}"
-                : "Stavenisko";
-            next.text = hasUpgrade
+                : poolSite ? $"Stavenisko  •  Reputácia {resort.Reputation} / {resort.PoolReputationThreshold}" : "Stavenisko";
+            next.text = reputationMissing > 0
+                ? $"Chýbajúca reputácia: {reputationMissing.ToString("N0", Slovak)}"
+                : showPurchase
                 ? $"Úroveň {building.Level + 1}  •  {Service(nextService)}"
                 : built ? "Maximálna úroveň" : "Vylepšenia budú dostupné po postavení budovy.";
-            price.text = hasUpgrade
-                ? $"Cena {nextService.Cost.ToString("N0", Slovak)} mincí   •   Máš {coins.ToString("N0", Slovak)}"
+            price.text = showPurchase
+                ? $"Cena {cost.ToString("N0", Slovak)} mincí   •   Máš {state.Coins.ToString("N0", Slovak)}"
                 : "";
-            feedback.text = waveActive && hasUpgrade ? "Vylepšenia sú dostupné medzi vlnami."
+            feedback.text = state.IsWaveActive && showPurchase
+                ? poolSite ? "Bazén môžeš kúpiť medzi vlnami." : "Vylepšenia sú dostupné medzi vlnami."
                 : missing > 0 ? $"Chýba {missing.ToString("N0", Slovak)} mincí."
-                : confirming ? "Potvrď nákup vylepšenia."
+                : confirming ? poolSite ? "Potvrď nákup bazéna." : "Potvrď nákup vylepšenia."
                 : message;
-            buyLabel.text = confirming ? "Potvrdiť nákup" : "Vylepšiť";
-            buy.gameObject.SetActive(hasUpgrade);
-            buy.interactable = hasUpgrade && !waveActive && missing == 0;
+            buyLabel.text = confirming ? "Potvrdiť nákup" : poolSite ? "Kúpiť bazén" : "Vylepšiť";
+            buy.gameObject.SetActive(showPurchase);
+            buy.interactable = showPurchase && !state.IsWaveActive && missing == 0;
             gameObject.SetActive(true);
         }
 

@@ -17,6 +17,7 @@ namespace ParadiseTycoon.WaveResults
         WaveResultsController results;
         WaveRatingRules rules;
         Func<string, IReadOnlyList<GuestRequestResult>, int> rewardCalculator;
+        Func<string, IReadOnlyList<GuestRequestResult>, int> reputationCalculator;
         Dictionary<string, string> names;
         ShipWaveController ship;
         WaveResultsSettings settings;
@@ -77,6 +78,11 @@ namespace ParadiseTycoon.WaveResults
             results.Bind(guests, new SettledRewardStore(state), ReturnToIsland, DisplayName, rules);
             rewardCalculator = CalculateReward;
             guests.CalculateWaveReward = rewardCalculator;
+            if (guests.CalculateWaveReputation == null)
+            {
+                reputationCalculator = CalculateReputation;
+                guests.CalculateWaveReputation = reputationCalculator;
+            }
 
             if (ship != null && ship.CompletionSound == null)
             {
@@ -89,10 +95,16 @@ namespace ParadiseTycoon.WaveResults
 
         int CalculateReward(string waveId, IReadOnlyList<GuestRequestResult> requests)
         {
-            var result = WaveRatingCalculator.Evaluate(GuestWaveSummaryAdapter.Create(waveId, requests, DisplayName), rules);
+            var result = RateWave(waveId, requests);
             if (ship != null) ship.SetResultPending(true);
             return result.Coins;
         }
+
+        int CalculateReputation(string waveId, IReadOnlyList<GuestRequestResult> requests) =>
+            Math.Min(RateWave(waveId, requests).Stars, int.MaxValue - state.Reputation);
+
+        WaveResult RateWave(string waveId, IReadOnlyList<GuestRequestResult> requests) =>
+            WaveRatingCalculator.Evaluate(GuestWaveSummaryAdapter.Create(waveId, requests, DisplayName), rules);
 
         void ReturnToIsland()
         {
@@ -101,14 +113,14 @@ namespace ParadiseTycoon.WaveResults
 
         AudioClip SelectCompletionSound(string waveId, IReadOnlyList<GuestRequestResult> requests)
         {
-            var result = WaveRatingCalculator.Evaluate(
-                GuestWaveSummaryAdapter.Create(waveId, requests, DisplayName), rules);
+            var result = RateWave(waveId, requests);
             return result.Stars >= 4 && settings != null ? settings.successfulWave : null;
         }
 
         void OnDestroy()
         {
             if (guests != null && guests.CalculateWaveReward == rewardCalculator) guests.CalculateWaveReward = null;
+            if (guests != null && guests.CalculateWaveReputation == reputationCalculator) guests.CalculateWaveReputation = null;
             if (ship != null && ship.CompletionSound == completionSound) ship.CompletionSound = null;
         }
 

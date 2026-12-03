@@ -9,10 +9,15 @@ namespace ParadiseTycoon.GameState
     [Serializable]
     public sealed class ResortEconomySettings
     {
+        internal const int DefaultPoolReputationThreshold = 5;
+        internal const int DefaultPoolPurchaseCost = 2000;
+
         [Min(0)] public int startingEnergy = 80;
         [Min(1)] public int maxEnergy = 100;
         [Min(0)] public int startingGems;
         [Min(0)] public int baseValuePerBuilding = 1000;
+        [Min(1)] public int poolReputationThreshold = DefaultPoolReputationThreshold;
+        [Min(1)] public int poolPurchaseCost = DefaultPoolPurchaseCost;
     }
 
     /// <summary>Scene-owned game state. Call its operations on the Unity main thread.</summary>
@@ -32,7 +37,8 @@ namespace ParadiseTycoon.GameState
         [Serializable]
         sealed class Snapshot
         {
-            public int version, coins = -1, energy = -1, maxEnergy = -1, gems = -1, reputation;
+            public int version, coins = -1, energy = -1, maxEnergy = -1, gems = -1;
+            public int reputation;
             public SavedBuilding[] buildings;
             public string[] completedWaveIds;
             public ActiveWaveSave activeWave;
@@ -55,6 +61,9 @@ namespace ParadiseTycoon.GameState
         public int MaxEnergy => current.maxEnergy;
         public int Gems => current.gems;
         public int Reputation => current.reputation;
+        public int PoolReputationThreshold { get; }
+        public int PoolReputationMissing => Math.Max(0, PoolReputationThreshold - Reputation);
+        public int PoolPurchaseCost { get; }
         public int CompletedWaves => current.completedWaveIds.Length;
         public string ActiveWaveId { get; private set; }
         internal ActiveWaveSave? SavedWave => current.activeWave.waveNumber > 0 ? current.activeWave : null;
@@ -83,6 +92,10 @@ namespace ParadiseTycoon.GameState
         {
             path = Path.Combine(directory, SaveFileName);
             baseBuildingValue = Math.Max(0, settings.baseValuePerBuilding);
+            PoolReputationThreshold = settings.poolReputationThreshold > 0
+                ? settings.poolReputationThreshold : ResortEconomySettings.DefaultPoolReputationThreshold;
+            PoolPurchaseCost = settings.poolPurchaseCost > 0
+                ? settings.poolPurchaseCost : ResortEconomySettings.DefaultPoolPurchaseCost;
             int maximumEnergy = Math.Max(1, settings.maxEnergy);
             initial = new Snapshot
             {
@@ -122,7 +135,6 @@ namespace ParadiseTycoon.GameState
                 if (saved.version == 2)
                 {
                     saved.version = CurrentVersion;
-                    saved.reputation = 0;
                     saved.activeWave = default;
                 }
                 Validate(saved);
@@ -187,7 +199,14 @@ namespace ParadiseTycoon.GameState
             if (IsWaveActive || string.IsNullOrEmpty(buildingId) || !catalog.TryGetValue(buildingId, out var building) ||
                 expectedLevel < 1 || expectedLevel >= building.MaxLevel || cost <= 0 || Coins < cost ||
                 building.GetLevel(expectedLevel + 1).Cost != cost) return false;
+            return PurchaseLevel(buildingId, expectedLevel, cost);
+        }
 
+        public bool TryPurchasePool() =>
+            TryPurchaseBuilding(ResortBuilding.PoolId, PoolPurchaseCost, PoolReputationThreshold);
+
+        bool PurchaseLevel(string buildingId, int expectedLevel, int cost)
+        {
             int index = Array.FindIndex(current.buildings, entry => entry.id == buildingId);
             if (index < 0 || current.buildings[index].level != expectedLevel) return false;
             return CommitPurchase(index, cost);
