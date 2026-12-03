@@ -35,7 +35,7 @@ namespace ParadiseTycoon.Guests
         }
     }
 
-    public sealed class GuestServiceController : MonoBehaviour
+    public sealed partial class GuestServiceController : MonoBehaviour
     {
         [Serializable]
         sealed class Station
@@ -83,24 +83,46 @@ namespace ParadiseTycoon.Guests
         ResortGameState waveState;
         IReadOnlyList<GuestRequestResult> finalRequests;
         int? pendingReward;
+        int pendingReputation;
         double nextSettlementAttempt;
 
         public bool IsRunning { get; private set; }
         public string WaveId { get; private set; }
+        internal bool ApplicationSuspended { get; set; }
         // Optional multiplier supplied by shared game state (e.g. manager bonus).
         public Func<string, float> ServiceSpeedMultiplier { get; set; }
         // A rewards system can supply the rated payout before the wave is settled.
         public Func<string, IReadOnlyList<GuestRequestResult>, int> CalculateWaveReward { get; set; }
+        public Func<string, IReadOnlyList<GuestRequestResult>, int> CalculateWaveReputation { get; set; }
         public event Action<string, IReadOnlyList<GuestRequestResult>> WaveCompleted;
 
         /// <summary>Starts service for the exact passengers and ordered requests from an accepted offer.</summary>
         public bool TryStartWave(string waveId, IReadOnlyList<AcceptedGuest> passengers)
         {
-            if (IsRunning || !isActiveAndEnabled || Time.timeScale <= 0 || string.IsNullOrWhiteSpace(waveId) ||
+            if (Time.timeScale <= 0 || !TryPrepareWave(waveId, passengers, out var incoming) || !BeginWave(waveId))
+                return false;
+
+            int departureSlot = 0;
+            foreach (var guest in incoming)
+            {
+                if (guest.requests.Length == 0) { guest.returned = true; continue; }
+                guest.sprite = CreateView(guest.id);
+                guest.sprite.enabled = false;
+                guest.departureDelay = departureSlot++ * .12f;
+                Send(guest, harbor.position);
+            }
+            ActivateWave(waveId, incoming);
+            return true;
+        }
+
+        bool TryPrepareWave(string waveId, IReadOnlyList<AcceptedGuest> passengers, out List<Guest> incoming)
+        {
+            incoming = null;
+            if (IsRunning || !isActiveAndEnabled || string.IsNullOrWhiteSpace(waveId) ||
                 passengers == null || passengers.Count == 0) return false;
             var lookup = stations.ToDictionary(s => s.building.BuildingId, StringComparer.Ordinal);
             var ids = new HashSet<string>(StringComparer.Ordinal);
-            var incoming = new List<Guest>(passengers.Count);
+            incoming = new List<Guest>(passengers.Count);
             foreach (var passenger in passengers)
             {
                 if (passenger == null || string.IsNullOrWhiteSpace(passenger.guestId) ||
@@ -117,31 +139,35 @@ namespace ParadiseTycoon.Guests
 
             paths ??= new IslandGuestPaths(pathSegments);
             foreach (var station in stations)
-            {
                 station.approach ??= paths.Route(station.entrance.position, harbor.position);
-                station.total = station.completed = 0;
-            }
+            return true;
+        }
+
+        bool BeginWave(string waveId)
+        {
             var sharedState = upgrades != null ? upgrades.GameState : null;
             if (sharedState != null ? !sharedState.TryBeginWave(waveId) : !acceptedWaveIds.Add(waveId))
                 return false;
             waveState = sharedState;
+            foreach (var station in stations)
+                station.total = station.completed = 0;
+            return true;
+        }
+
+        void ActivateWave(string waveId, List<Guest> incoming)
+        {
             guests.Clear();
             guests.AddRange(incoming);
-            int departureSlot = 0;
             foreach (var guest in guests)
+            foreach (var request in guest.requests)
             {
-                foreach (var request in guest.requests) request.station.total++;
-                if (guest.requests.Length == 0) { guest.returned = true; continue; }
-                guest.sprite = CreateView(guest.id);
-                guest.sprite.enabled = false;
-                guest.departureDelay = departureSlot++ * .12f;
-                Send(guest, harbor.position);
+                request.station.total++;
+                if (request.state == GuestRequestState.Completed) request.station.completed++;
             }
             WaveId = waveId;
             IsRunning = true;
             progressPanel.SetActive(true);
             Refresh();
-            return true;
         }
 
         public IReadOnlyList<GuestRequestResult> CaptureRequests() => guests.SelectMany(g =>
@@ -151,7 +177,7 @@ namespace ParadiseTycoon.Guests
 
         internal void Advance(float seconds)
         {
-            if (!IsRunning || seconds <= 0 || Time.timeScale <= 0) return;
+            if (!IsRunning || ApplicationSuspended || seconds <= 0 || Time.timeScale <= 0) return;
             if (finalRequests != null)
             {
                 if (Time.realtimeSinceStartupAsDouble >= nextSettlementAttempt) SettleWave();
@@ -219,10 +245,15 @@ namespace ParadiseTycoon.Guests
                 {
                     long reward = CalculateWaveReward != null ? CalculateWaveReward(WaveId, finalRequests)
                         : (long)finalRequests.Count(request => request.State == GuestRequestState.Completed) * coinsPerCompletedRequest;
-                    if (reward >= 0 && reward <= int.MaxValue - waveState.Coins)
+                    int reputation = CalculateWaveReputation?.Invoke(WaveId, finalRequests) ?? 0;
+                    if (reward >= 0 && reward <= int.MaxValue - waveState.Coins &&
+                        reputation >= 0 && reputation <= int.MaxValue - waveState.Reputation)
+                    {
                         pendingReward = (int)reward;
+                        pendingReputation = reputation;
+                    }
                 }
-                if (!pendingReward.HasValue || !waveState.TryCompleteWave(WaveId, pendingReward.Value))
+                if (!pendingReward.HasValue || !waveState.TryCompleteWave(WaveId, pendingReward.Value, pendingReputation))
                 {
                     // Keep the wave and its results available until the entire checkpoint can be written.
                     nextSettlementAttempt = Time.realtimeSinceStartupAsDouble + 2;
@@ -232,6 +263,7 @@ namespace ParadiseTycoon.Guests
             var results = finalRequests;
             finalRequests = null;
             pendingReward = null;
+            pendingReputation = 0;
             waveState = null;
             foreach (var guest in guests)
                 if (guest.sprite != null) Destroy(guest.sprite.transform.parent.gameObject);

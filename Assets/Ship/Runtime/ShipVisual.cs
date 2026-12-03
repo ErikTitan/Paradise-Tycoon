@@ -26,6 +26,8 @@ namespace ParadiseTycoon.Ship
 
         public bool IsMoving => moving;
         public bool IsDocked => docked && !moving;
+        internal float ArrivalProgress => docked ? (length > 0 ? travelled / length : 1f) : 0f;
+        internal bool ApplicationSuspended { get; set; }
 
         void Awake()
         {
@@ -44,9 +46,11 @@ namespace ParadiseTycoon.Ship
             return route;
         }
 
-        public void Arrive(Action onDocked) => Move(true, onDocked);
+        public void Arrive(Action onDocked) => ResumeArrival(0, onDocked);
 
-        public void Depart(Action onGone) => Move(false, onGone);
+        internal void ResumeArrival(float progress, Action onDocked) => Move(true, onDocked, progress);
+
+        public void Depart(Action onGone) => Move(false, onGone, 0);
 
         /// <summary>Finishes any movement immediately (tests and skipping).</summary>
         public void Complete()
@@ -56,23 +60,25 @@ namespace ParadiseTycoon.Ship
             Finish();
         }
 
-        void Move(bool toDock, Action done)
+        void Move(bool toDock, Action done, float progress)
         {
             path.Clear();
             path.AddRange(Route());
             if (!toDock) path.Reverse();
             length = 0;
             for (int i = 1; i < path.Count; i++) length += Vector3.Distance(path[i - 1], path[i]);
-            travelled = 0;
+            travelled = length * progress;
             docked = toDock;
             moving = true;
             arrived = done;
             boat.enabled = true;
-            Place(0);
+            if (progress >= 1) Finish();
+            else Place(travelled);
         }
 
         void Update()
         {
+            if (ApplicationSuspended) return;
             boat.transform.localPosition = boatOffset + Vector3.up * (Mathf.Sin(Time.time * 2.2f) * bobHeight);
             if (!moving || Time.deltaTime <= 0) return;
             travelled = Mathf.Min(length, travelled + speed * Time.deltaTime);
