@@ -135,6 +135,44 @@ namespace ParadiseTycoon.GameState.Editor
         }
 
         [Test]
+        public void VersionTwoKeepsCurrenciesBuildingLevelsAndCompletedWaves()
+        {
+            string entries = string.Join(",", buildings.Select(b =>
+                $"{{\"id\":\"{b.BuildingId}\",\"level\":{(b.BuildingId == "hotel" ? 2 : b.InitialLevel)}}}"));
+            File.WriteAllText(SavePath, "{\"version\":2,\"coins\":731,\"gems\":11,\"energy\":27,\"maxEnergy\":60," +
+                $"\"buildings\":[{entries}],\"completedWaveIds\":[\"wave-001\"]}}");
+
+            var state = Open();
+            Assert.That(state.Coins, Is.EqualTo(731));
+            Assert.That(state.Gems, Is.EqualTo(11));
+            Assert.That(state.Energy, Is.EqualTo(27));
+            Assert.That(state.MaxEnergy, Is.EqualTo(60));
+            Assert.That(state.GetBuildingLevel("hotel", -1), Is.EqualTo(2));
+            Assert.That(state.HasCompletedWave("wave-001"), Is.True);
+            Assert.That(state.IsWaveActive, Is.False);
+        }
+
+        [Test]
+        public void PoolAndItsDebitAndWaveRewardsSurviveReloadExactlyOnce()
+        {
+            var state = Open(1000);
+            Assert.That(state.TryPurchaseBuilding("pool", 500, 3), Is.False);
+            Assert.That(state.TryBeginWave("wave-001"), Is.True);
+            Assert.That(state.TryCompleteWave("wave-001", 100, 3), Is.True);
+            Assert.That(state.TryPurchaseBuilding("pool", 500, 3), Is.True);
+
+            var loaded = Open();
+            Assert.That(loaded.GetBuildingLevel("pool", -1), Is.EqualTo(1));
+            Assert.That(loaded.Coins, Is.EqualTo(600));
+            Assert.That(loaded.Reputation, Is.EqualTo(3));
+            Assert.That(loaded.TryPurchaseBuilding("pool", 500, 3), Is.False);
+            Assert.That(loaded.TryBeginWave("wave-001"), Is.False);
+            Assert.That(loaded.TryCompleteWave("wave-001", 100, 3), Is.False);
+            Assert.That(loaded.Coins, Is.EqualTo(600));
+            Assert.That(loaded.Reputation, Is.EqualTo(3));
+        }
+
+        [Test]
         public void MigratesThePreviousUpgradeSave()
         {
             string entries = string.Join(",", buildings.Select(b =>

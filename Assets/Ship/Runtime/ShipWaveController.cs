@@ -59,6 +59,7 @@ namespace ParadiseTycoon.Ship
         public Func<string, IReadOnlyList<GuestRequestResult>, AudioClip> CompletionSound { get; set; }
         public bool AwaitingResultAcknowledgement { get; private set; }
         bool deferredOffer;
+        bool applicationSuspended;
 
         public void SetResultPending(bool pending)
         {
@@ -83,8 +84,20 @@ namespace ParadiseTycoon.Ship
             generator = new ShipOfferGenerator(seed != 0 ? seed : Environment.TickCount, minGuests, maxGuests, maxRequestsPerGuest);
             guestService.WaveCompleted += OnWaveCompleted;
             panel.Bind(() => Accept(), () => Reject());
-            NextOffer();
+            if (SavedProgress?.SavedWave is ActiveWaveSave saved) RestoreWave(saved);
+            else NextOffer();
         }
+
+        void OnApplicationPause(bool paused)
+        {
+            if (applicationSuspended == paused) return;
+            applicationSuspended = paused;
+            guestService.ApplicationSuspended = paused;
+            ship.ApplicationSuspended = paused;
+            if (paused) SaveActiveWave();
+        }
+
+        void OnApplicationQuit() => SaveActiveWave();
 
         void OnDestroy()
         {
@@ -102,14 +115,73 @@ namespace ParadiseTycoon.Ship
         public bool Accept()
         {
             if (AwaitingResultAcknowledgement || State != ShipWaveState.Offered || CurrentOffer == null || IsPaused() || guestService.IsRunning) return false;
+            var progress = SavedProgress;
+            if (progress != null && !progress.TrySaveActiveWave(new ActiveWaveSave
+            {
+                waveId = CurrentOffer.WaveId,
+                waveNumber = WaveNumber,
+                passengers = CurrentOffer.CreatePassengers().ToArray()
+            }))
+            {
+                Status("Prijatú loď sa nepodarilo uložiť.");
+                return false;
+            }
             State = ShipWaveState.Arriving;
-            // The wave counts as active from the moment the ship is accepted (upgrades wait until it is over).
-            if (upgrades != null) upgrades.SetWaveActive(true);
             panel.Hide();
             Play(arrivalClip);
             Status("Loď sa blíži k prístavu.");
             ship.Arrive(() => State = ShipWaveState.Docked);
             return true;
+        }
+
+        void SaveActiveWave()
+        {
+            if (!IsWaveActive || SavedProgress is not ResortGameState progress ||
+                progress.SavedWave is not ActiveWaveSave saved) return;
+
+            saved.arrivalProgress = ship.ArrivalProgress;
+            if (State == ShipWaveState.Running) saved.guests = guestService.CaptureProgress();
+            if (!progress.TrySaveActiveWave(saved)) Status("Rozbehnutú vlnu sa nepodarilo uložiť.");
+        }
+
+        void RestoreWave(ActiveWaveSave saved)
+        {
+            if (ShipOfferGenerator.WaveId(saved.waveNumber) != saved.waveId)
+            {
+                ReportRestoreFailure();
+                return;
+            }
+
+            CurrentOffer = new ShipOffer(saved.waveId, saved.passengers.Select(guest => guest.guestId).ToArray(),
+                saved.passengers.Select(guest => guest.serviceIds).ToArray());
+            WaveNumber = saved.waveNumber;
+            panel.Hide();
+
+            if (saved.guests is { Length: > 0 })
+            {
+                if (!guestService.TryRestoreWave(saved.waveId, saved.passengers, saved.guests))
+                {
+                    ReportRestoreFailure();
+                    return;
+                }
+                ship.ResumeArrival(1, null);
+                State = ShipWaveState.Running;
+                WaveNumber++;
+                Status("Rozbehnutá vlna obnovená.");
+                return;
+            }
+
+            State = ShipWaveState.Arriving;
+            ship.ResumeArrival(saved.arrivalProgress, () => State = ShipWaveState.Docked);
+            Status("Loď sa blíži k prístavu.");
+        }
+
+        void ReportRestoreFailure()
+        {
+            panel.Hide();
+            enabled = false;
+            Debug.LogWarning("The saved ship wave could not be restored.", this);
+            Status("Uloženú vlnu sa nepodarilo obnoviť.");
         }
 
         public bool Reject()
@@ -130,10 +202,8 @@ namespace ParadiseTycoon.Ship
                 Status("Hostia vystupujú na ostrov.");
                 return;
             }
-            // The offer can no longer be served (should not happen, buildings never lose levels).
-            Debug.LogWarning($"Ship wave {CurrentOffer.WaveId} could not start; sending the ship away.");
-            if (upgrades != null) upgrades.SetWaveActive(false);
-            Leave();
+            if (SavedProgress?.SavedWave != null) ReportRestoreFailure();
+            else Leave();
         }
 
         void OnWaveCompleted(string waveId, IReadOnlyList<GuestRequestResult> results)
@@ -205,7 +275,7 @@ namespace ParadiseTycoon.Ship
             if (clip != null && menu != null && menu.UiSource != null) menu.UiSource.PlayOneShot(clip);
         }
 
-        static bool IsPaused() =>
+        bool IsPaused() => applicationSuspended ||
             Time.timeScale <= 0 || (PauseMenuController.Instance != null && PauseMenuController.Instance.IsPaused);
     }
 }

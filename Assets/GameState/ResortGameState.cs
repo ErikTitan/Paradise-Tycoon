@@ -20,7 +20,7 @@ namespace ParadiseTycoon.GameState
     {
         public const string SaveFileName = "resort-game-state.json";
         const string LegacyFileName = "building-upgrades-v1.json";
-        const int CurrentVersion = 2;
+        const int CurrentVersion = 3;
 
         [Serializable]
         struct SavedBuilding
@@ -32,9 +32,10 @@ namespace ParadiseTycoon.GameState
         [Serializable]
         sealed class Snapshot
         {
-            public int version, coins = -1, energy = -1, maxEnergy = -1, gems = -1;
+            public int version, coins = -1, energy = -1, maxEnergy = -1, gems = -1, reputation;
             public SavedBuilding[] buildings;
             public string[] completedWaveIds;
+            public ActiveWaveSave activeWave;
 
             // Each operation replaces the arrays it changes before publishing the copy.
             public Snapshot Copy() => (Snapshot)MemberwiseClone();
@@ -53,9 +54,11 @@ namespace ParadiseTycoon.GameState
         public int Energy => current.energy;
         public int MaxEnergy => current.maxEnergy;
         public int Gems => current.gems;
+        public int Reputation => current.reputation;
         public int CompletedWaves => current.completedWaveIds.Length;
         public string ActiveWaveId { get; private set; }
-        public bool IsWaveActive => ActiveWaveId != null || externalWaveActive;
+        internal ActiveWaveSave? SavedWave => current.activeWave.waveNumber > 0 ? current.activeWave : null;
+        public bool IsWaveActive => ActiveWaveId != null || SavedWave.HasValue || externalWaveActive;
         public string SaveError { get; private set; }
 
         public long ResortValue
@@ -110,11 +113,17 @@ namespace ParadiseTycoon.GameState
                 JsonUtility.FromJsonOverwrite(File.ReadAllText(legacy ? legacyPath : path), saved);
                 if (legacy && saved.version == 1)
                 {
-                    saved.version = CurrentVersion;
+                    saved.version = 2;
                     saved.energy = initial.energy;
                     saved.maxEnergy = initial.maxEnergy;
                     saved.gems = initial.gems;
                     saved.completedWaveIds = Array.Empty<string>();
+                }
+                if (saved.version == 2)
+                {
+                    saved.version = CurrentVersion;
+                    saved.reputation = 0;
+                    saved.activeWave = default;
                 }
                 Validate(saved);
                 current = saved;
@@ -129,7 +138,7 @@ namespace ParadiseTycoon.GameState
 
         void Validate(Snapshot saved)
         {
-            if (saved.version != CurrentVersion || saved.coins < 0 || saved.gems < 0 ||
+            if (saved.version != CurrentVersion || saved.coins < 0 || saved.gems < 0 || saved.reputation < 0 ||
                 saved.energy < 0 || saved.maxEnergy < 1 || saved.energy > saved.maxEnergy ||
                 saved.buildings == null || saved.buildings.Length != catalog.Count || saved.completedWaveIds == null)
                 throw new InvalidDataException("Invalid or unsupported resort save.");
@@ -143,6 +152,28 @@ namespace ParadiseTycoon.GameState
             foreach (string id in saved.completedWaveIds)
                 if (string.IsNullOrWhiteSpace(id) || !ids.Add(id))
                     throw new InvalidDataException("Invalid completed wave ID.");
+            if (saved.activeWave.waveNumber != 0 && !IsValidActiveWave(saved.activeWave, saved.completedWaveIds))
+                throw new InvalidDataException("Invalid active wave.");
+        }
+
+        bool IsValidActiveWave(ActiveWaveSave wave, string[] completedIds)
+        {
+            if (wave.waveNumber < 1 || string.IsNullOrWhiteSpace(wave.waveId) ||
+                Array.IndexOf(completedIds, wave.waveId) >= 0 || wave.passengers == null || wave.passengers.Length == 0 ||
+                !float.IsFinite(wave.arrivalProgress) || wave.arrivalProgress < 0 || wave.arrivalProgress > 1)
+                return false;
+            if (wave.guests != null && wave.guests.Length > 0 &&
+                (wave.guests.Length != wave.passengers.Length || wave.arrivalProgress != 1)) return false;
+
+            var ids = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var passenger in wave.passengers)
+            {
+                if (passenger == null || string.IsNullOrWhiteSpace(passenger.guestId) || !ids.Add(passenger.guestId) ||
+                    passenger.serviceIds == null || passenger.serviceIds.Length == 0) return false;
+                foreach (string serviceId in passenger.serviceIds)
+                    if (string.IsNullOrEmpty(serviceId) || !catalog.ContainsKey(serviceId)) return false;
+            }
+            return true;
         }
 
         public int GetBuildingLevel(string buildingId, int initialLevel)
@@ -159,6 +190,22 @@ namespace ParadiseTycoon.GameState
 
             int index = Array.FindIndex(current.buildings, entry => entry.id == buildingId);
             if (index < 0 || current.buildings[index].level != expectedLevel) return false;
+            return CommitPurchase(index, cost);
+        }
+
+        /// <summary>Persists ownership and the debit using the purchase price and threshold from the economy rules.</summary>
+        public bool TryPurchaseBuilding(string buildingId, int cost, int requiredReputation)
+        {
+            if (IsWaveActive || cost <= 0 || Coins < cost || requiredReputation < 0 || Reputation < requiredReputation ||
+                string.IsNullOrEmpty(buildingId) || !catalog.TryGetValue(buildingId, out var building) ||
+                building.MaxLevel == 0) return false;
+
+            int index = Array.FindIndex(current.buildings, entry => entry.id == buildingId);
+            return index >= 0 && current.buildings[index].level == 0 && CommitPurchase(index, cost);
+        }
+
+        bool CommitPurchase(int index, int cost)
+        {
             var next = current.Copy();
             next.coins -= cost;
             next.buildings = (SavedBuilding[])current.buildings.Clone();
@@ -170,7 +217,8 @@ namespace ParadiseTycoon.GameState
 
         public bool TryBeginWave(string waveId)
         {
-            if (unreadableSave || ActiveWaveId != null || string.IsNullOrWhiteSpace(waveId) || HasCompletedWave(waveId))
+            if (unreadableSave || ActiveWaveId != null || string.IsNullOrWhiteSpace(waveId) || HasCompletedWave(waveId) ||
+                (SavedWave is ActiveWaveSave saved && saved.waveId != waveId))
                 return false;
             // At docking, the guest wave takes over the ship's arrival lock until settlement.
             ActiveWaveId = waveId;
@@ -180,15 +228,29 @@ namespace ParadiseTycoon.GameState
         }
 
         /// <summary>Persists the payout and its stable wave ID in one checkpoint. A failed write can be retried.</summary>
-        public bool TryCompleteWave(string waveId, int rewardCoins)
+        public bool TryCompleteWave(string waveId, int rewardCoins, int rewardReputation = 0)
         {
-            if (ActiveWaveId == null || waveId != ActiveWaveId || rewardCoins < 0 || rewardCoins > int.MaxValue - Coins)
+            if (ActiveWaveId == null || waveId != ActiveWaveId || rewardCoins < 0 || rewardCoins > int.MaxValue - Coins ||
+                rewardReputation < 0 || rewardReputation > int.MaxValue - Reputation)
                 return false;
             var next = current.Copy();
             next.coins += rewardCoins;
+            next.reputation += rewardReputation;
+            next.activeWave = default;
             Array.Resize(ref next.completedWaveIds, CompletedWaves + 1);
             next.completedWaveIds[CompletedWaves] = waveId;
             return Commit(next, finishWave: true);
+        }
+
+        internal bool TrySaveActiveWave(ActiveWaveSave wave)
+        {
+            if (!IsValidActiveWave(wave, current.completedWaveIds) ||
+                (ActiveWaveId != null && ActiveWaveId != wave.waveId) ||
+                (SavedWave is ActiveWaveSave saved && saved.waveId != wave.waveId)) return false;
+
+            var next = current.Copy();
+            next.activeWave = wave;
+            return Commit(next, notify: !IsWaveActive);
         }
 
         // Compatibility for a wave owner that only toggles the original upgrade lock.
