@@ -20,6 +20,8 @@ namespace ParadiseTycoon.Buildings
 
     public sealed class ResortBuilding : MonoBehaviour
     {
+        internal const string PoolId = "pool";
+
         [SerializeField] string buildingId;
         [SerializeField] string displayName;
         [SerializeField] SpriteRenderer visual;
@@ -39,6 +41,7 @@ namespace ParadiseTycoon.Buildings
         public int InitialLevel => initialLevel ?? (visual.gameObject.activeSelf ? 1 : 0);
         public int MaxLevel => levels.Length;
         public int Level { get; private set; }
+        internal bool IsPoolSite => BuildingId == PoolId && Level == 0;
         public BuildingLevel CurrentService => GetLevel(Level);
         public SortingGroup SortingGroup { get; private set; }
 

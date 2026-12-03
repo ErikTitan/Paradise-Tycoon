@@ -84,7 +84,12 @@ namespace ParadiseTycoon.Ship
             generator = new ShipOfferGenerator(seed != 0 ? seed : Environment.TickCount, minGuests, maxGuests, maxRequestsPerGuest);
             guestService.WaveCompleted += OnWaveCompleted;
             panel.Bind(() => Accept(), () => Reject());
-            if (SavedProgress?.SavedWave is ActiveWaveSave saved) RestoreWave(saved);
+            if (SavedProgress?.SavedWave is ActiveWaveSave saved)
+            {
+                // A saved guest can use a purchased station before the upgrade controller's Start runs.
+                upgrades.ApplyBuildingLevels();
+                RestoreWave(saved);
+            }
             else NextOffer();
         }
 

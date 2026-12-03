@@ -48,6 +48,7 @@ namespace ParadiseTycoon.Buildings
         {
             panel.Bind(ConfirmOrPurchase, Close);
             panel.gameObject.SetActive(false);
+            hud.BuildRequested += ShowPoolSite;
             hud.UpgradeRequested += ShowFromHud;
             EnsureState();
             started = true;
@@ -71,7 +72,11 @@ namespace ParadiseTycoon.Buildings
 
         void OnDestroy()
         {
-            if (hud != null) hud.UpgradeRequested -= ShowFromHud;
+            if (hud != null)
+            {
+                hud.BuildRequested -= ShowPoolSite;
+                hud.UpgradeRequested -= ShowFromHud;
+            }
             if (state != null) state.Changed -= Refresh;
         }
 
@@ -151,13 +156,20 @@ namespace ParadiseTycoon.Buildings
             else hud.SetStatus("Vyber budovu na ostrove.");
         }
 
+        void ShowPoolSite()
+        {
+            var pool = System.Array.Find(buildings, building => building.IsPoolSite);
+            if (pool != null) Open(pool);
+            else hud.SetStatus("Nie je dostupné stavenisko na nákup.");
+        }
+
         void Open(ResortBuilding building)
         {
             worldPress = null;
             selected = building;
             confirming = false;
             feedback = "";
-            panel.Show(selected, state.Coins, state.IsWaveActive, false, feedback);
+            panel.Show(selected, state, false, feedback);
         }
 
         void Close()
@@ -168,25 +180,33 @@ namespace ParadiseTycoon.Buildings
             PauseMenuController.Instance?.PlayClick();
         }
 
-        void Refresh()
+        internal void ApplyBuildingLevels()
         {
-            if (!started) return;
             foreach (var building in buildings)
             {
                 int level = state.GetBuildingLevel(building.BuildingId, building.InitialLevel);
                 building.ApplyLevel(Mathf.Clamp(level, 0, building.MaxLevel));
             }
+        }
 
+        void Refresh()
+        {
+            if (!started) return;
+            ApplyBuildingLevels();
             if (selected == null || !panel.gameObject.activeSelf) return;
             if (selected.Level != quotedLevel || state.IsWaveActive) confirming = false;
-            panel.Show(selected, state.Coins, state.IsWaveActive, confirming, feedback);
+            panel.Show(selected, state, confirming, feedback);
         }
 
         void ConfirmOrPurchase()
         {
             if (selected == null || IsPaused()) return;
+            var resort = state as ResortGameState;
+            bool buyingPool = selected.IsPoolSite && resort != null;
             var next = selected.GetLevel(selected.Level + 1);
-            if (selected.Level == 0 || next == null || state.IsWaveActive || state.Coins < next.Cost)
+            if (next == null || state.IsWaveActive ||
+                (buyingPool ? resort.PoolReputationMissing > 0 || resort.Coins < resort.PoolPurchaseCost
+                    : selected.Level == 0 || state.Coins < next.Cost))
             {
                 confirming = false;
                 Refresh();
@@ -204,6 +224,19 @@ namespace ParadiseTycoon.Buildings
             }
 
             confirming = false;
+            if (buyingPool)
+            {
+                if (resort.TryPurchasePool())
+                {
+                    panel.gameObject.SetActive(false);
+                    hud.SetStatus("Bazén je postavený.");
+                    return;
+                }
+                feedback = "Bazén sa nepodarilo kúpiť. Skús znova.";
+                Refresh();
+                return;
+            }
+
             feedback = selected.Level == quotedLevel && state.TryPurchaseUpgrade(selected.BuildingId, quotedLevel, next.Cost)
                 ? $"Vylepšenie dokončené. Úroveň {quotedLevel + 1}."
                 : "Vylepšenie sa nepodarilo. Skús znova.";
