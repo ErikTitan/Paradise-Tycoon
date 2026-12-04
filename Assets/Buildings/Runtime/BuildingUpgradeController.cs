@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using ParadiseTycoon.GameState;
 using ParadiseTycoon.Hud;
@@ -27,6 +28,8 @@ namespace ParadiseTycoon.Buildings
         bool confirming;
         bool started;
         string feedback = "";
+
+        internal event Action PoolPurchased;
 
         // The same instance is used by purchases, the HUD, and the guest/ship systems.
         public ResortGameState GameState
@@ -230,6 +233,7 @@ namespace ParadiseTycoon.Buildings
                 {
                     panel.gameObject.SetActive(false);
                     hud.SetStatus("Bazén je postavený.");
+                    PoolPurchased?.Invoke();
                     return;
                 }
                 feedback = "Bazén sa nepodarilo kúpiť. Skús znova.";
