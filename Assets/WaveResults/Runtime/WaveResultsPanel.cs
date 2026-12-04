@@ -16,7 +16,8 @@ namespace ParadiseTycoon.WaveResults
         readonly HudIcon[] stars = new HudIcon[5];
         RectTransform safeArea, card;
         GameObject overlay;
-        Text summary, reward, explanation;
+        Text satisfaction, completed, reward, reputation, progression, explanation;
+        public Func<string> ProgressionText { get; set; }
         Rect lastSafeArea;
         Vector2Int lastScreen;
         public event Action ReturnRequested;
@@ -72,16 +73,36 @@ namespace ParadiseTycoon.WaveResults
                 stars[i].SetShape(HudIcon.Shape.Resort);
                 stars[i].raycastTarget = false;
             }
-            summary = Label("Summary", card, "", 23, 34, TextAnchor.MiddleCenter);
-            summary.resizeTextForBestFit = true;
-            summary.resizeTextMinSize = 17;
-            summary.resizeTextMaxSize = 23;
+            var summaryRow = CenteredRow("Summary", card, 48);
+            summaryRow.gameObject.AddComponent<Image>().color = new Color(.85f, .92f, .90f);
+            var summaryLayout = summaryRow.GetComponent<HorizontalLayoutGroup>();
+            summaryLayout.padding = new RectOffset(12, 12, 0, 0);
+            summaryLayout.spacing = 20;
+            summaryLayout.childForceExpandWidth = true;
+            satisfaction = SummaryLabel("Satisfaction", summaryRow, 300);
+            completed = SummaryLabel("CompletedRequests", summaryRow, 450);
+
             var rewardRow = CenteredRow("RewardRow", card, 48);
-            var rewardBox = Rect("Reward", rewardRow);
-            Width(rewardBox, 480);
-            reward = Label("RewardText", rewardBox, "", 24, 48, TextAnchor.MiddleCenter);
-            Stretch(reward.rectTransform);
+            rewardRow.GetComponent<HorizontalLayoutGroup>().spacing = 8;
+            var rewardTitle = Label("RewardTitle", rewardRow, "Odmena za vlnu:", 24, 48, TextAnchor.MiddleCenter);
+            rewardTitle.fontStyle = FontStyle.Bold;
+            reward = Label("RewardCoins", rewardRow, "", 24, 48, TextAnchor.MiddleCenter);
             reward.fontStyle = FontStyle.Bold;
+            var coinRect = Rect("RewardCoin", rewardRow);
+            Width(coinRect, 30);
+            var coin = coinRect.gameObject.AddComponent<HudIcon>();
+            coin.SetShape(HudIcon.Shape.Coin);
+            coin.color = new Color(1f, .75f, .29f);
+            coin.raycastTarget = false;
+            var gap = Rect("RewardGap", rewardRow);
+            Width(gap, 20);
+            reputation = Label("RewardReputation", rewardRow, "", 24, 48, TextAnchor.MiddleCenter);
+            reputation.fontStyle = FontStyle.Bold;
+            reputation.color = new Color(.40f, .24f, .60f);
+            progression = Label("ReputationProgress", card, "", 21, 30, TextAnchor.MiddleCenter);
+            progression.resizeTextForBestFit = true;
+            progression.resizeTextMinSize = 15;
+            progression.resizeTextMaxSize = 21;
             reward.color = new Color(.45f, .29f, .04f);
             var divider = Rect("Divider", card);
             Height(divider, 1);
@@ -136,16 +157,19 @@ namespace ParadiseTycoon.WaveResults
             if (result == null) throw new ArgumentNullException(nameof(result));
             for (int i = 0; i < stars.Length; i++)
                 stars[i].color = i < result.Stars ? new Color(.94f, .67f, .16f) : new Color(.68f, .72f, .70f);
-            summary.text = "Spokojnosť: " + (result.Satisfaction * 100).ToString("0", Format)
-                + " %   •   Vybavené požiadavky: " + result.CompletedCount + " / " + result.RequestedCount;
-            reward.text = "Odmena za vlnu: +" + result.Coins.ToString("N0", Format) + " mincí";
+            satisfaction.text = "Spokojnosť: " + (result.Satisfaction * 100).ToString("0", Format) + " %";
+            completed.text = "Vybavené požiadavky: " + result.CompletedCount + " / " + result.RequestedCount;
+            reward.text = "+" + result.Coins.ToString("N0", Format);
+            reputation.text = "+" + result.Reputation.ToString("N0", Format) + " reputácie";
+            progression.text = ProgressionText?.Invoke() ?? "";
+            progression.gameObject.SetActive(!string.IsNullOrEmpty(progression.text));
             var text = new StringBuilder();
             int shown = 0;
             foreach (var service in result.ServicesByImpact)
             {
                 if (service.LostSatisfactionPoints <= .000001 || shown == 3) break;
                 if (shown > 0) text.AppendLine();
-                text.Append("• <b>").Append(service.Stats.DisplayName.Replace("<", "‹").Replace(">", "›")).Append("</b>: ");
+                text.Append("<b>").Append(service.Stats.DisplayName.Replace("<", "‹").Replace(">", "›")).Append("</b>: ");
                 if (service.Stats.CompletedCount > 0)
                     text.Append("priemerné čakanie ").Append(service.AverageWaitSeconds.ToString("0.#", Format)).Append(" s; ");
                 text.Append("vybavené ").Append(service.Stats.CompletedCount).Append(" / ").Append(service.Stats.RequestedCount);
@@ -178,6 +202,22 @@ namespace ParadiseTycoon.WaveResults
             card.sizeDelta = new Vector2(Mathf.Min(850, Mathf.Max(320, safeArea.rect.width - 32)),
                 Mathf.Min(550, Mathf.Max(400, safeArea.rect.height - 32)));
             Canvas.ForceUpdateCanvases();
+        }
+
+        static Text SummaryLabel(string name, Transform parent, float width)
+        {
+            var label = Label(name, parent, "", 23, 48, TextAnchor.MiddleCenter);
+            label.fontStyle = FontStyle.Bold;
+            label.color = new Color(.04f, .29f, .31f);
+            label.horizontalOverflow = HorizontalWrapMode.Overflow;
+            label.resizeTextForBestFit = true;
+            label.resizeTextMinSize = 17;
+            label.resizeTextMaxSize = 23;
+            var size = label.GetComponent<LayoutElement>();
+            size.minWidth = 0;
+            size.preferredWidth = width;
+            size.flexibleWidth = width;
+            return label;
         }
 
         static RectTransform Rect(string name, Transform parent)

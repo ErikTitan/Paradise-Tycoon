@@ -88,7 +88,7 @@ namespace ParadiseTycoon.GameState
         }
 
         public ResortGameState(string directory, ResortBuilding[] buildings, int startingCoins,
-            ResortEconomySettings settings)
+            ResortEconomySettings settings, ResortProgressionSettings progression = null)
         {
             path = Path.Combine(directory, SaveFileName);
             baseBuildingValue = Math.Max(0, settings.baseValuePerBuilding);
@@ -96,6 +96,11 @@ namespace ParadiseTycoon.GameState
                 ? settings.poolReputationThreshold : ResortEconomySettings.DefaultPoolReputationThreshold;
             PoolPurchaseCost = settings.poolPurchaseCost > 0
                 ? settings.poolPurchaseCost : ResortEconomySettings.DefaultPoolPurchaseCost;
+            if (progression != null)
+            {
+                PoolReputationThreshold = Math.Max(1, progression.poolReputationRequired);
+                PoolPurchaseCost = Math.Max(1, progression.poolPrice);
+            }
             int maximumEnergy = Math.Max(1, settings.maxEnergy);
             initial = new Snapshot
             {

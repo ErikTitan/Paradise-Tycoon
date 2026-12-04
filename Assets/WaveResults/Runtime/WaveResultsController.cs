@@ -18,7 +18,8 @@ namespace ParadiseTycoon.WaveResults
         public event Action<Exception> ResultFailed;
 
         public void Bind(GuestServiceController source, IWaveRewardStore rewards,
-            Action returnToIsland, Func<string, string> displayName = null, WaveRatingRules ratingRules = null)
+            Action returnToIsland, Func<string, string> displayName = null, WaveRatingRules ratingRules = null,
+            Func<string> progressionText = null)
         {
             if (source == null) throw new ArgumentNullException(nameof(source));
             if (rewards == null) throw new ArgumentNullException(nameof(rewards));
@@ -35,6 +36,7 @@ namespace ParadiseTycoon.WaveResults
                 panel = WaveResultsPanel.Create();
                 panel.ReturnRequested += ReturnToIsland;
             }
+            panel.ProgressionText = progressionText;
             flow = new WaveResultsFlow(rules, rewards, panel, returnToIsland);
             guestService.WaveCompleted += OnWaveCompleted;
         }

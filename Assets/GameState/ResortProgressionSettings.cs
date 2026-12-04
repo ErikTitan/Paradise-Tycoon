@@ -1,0 +1,12 @@
+using UnityEngine;
+
+namespace ParadiseTycoon.GameState
+{
+    [CreateAssetMenu(menuName = "Paradise Tycoon/Progression settings")]
+    public sealed class ResortProgressionSettings : ScriptableObject
+    {
+        [Min(0)] public int startingCoins = 200;
+        [Min(1)] public int poolReputationRequired = 30;
+        [Min(1)] public int poolPrice = 600;
+    }
+}
