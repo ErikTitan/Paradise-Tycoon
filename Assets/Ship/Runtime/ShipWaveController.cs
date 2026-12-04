@@ -32,6 +32,7 @@ namespace ParadiseTycoon.Ship
         [SerializeField, Min(1)] int maxRequestsPerGuest = 2;
 
         ShipOfferGenerator generator;
+        PauseMenuController pauseMenu;
 
         ShipWaveState state;
         public ShipWaveState State
@@ -83,6 +84,9 @@ namespace ParadiseTycoon.Ship
         {
             generator = new ShipOfferGenerator(seed != 0 ? seed : Environment.TickCount, minGuests, maxGuests, maxRequestsPerGuest);
             guestService.WaveCompleted += OnWaveCompleted;
+            pauseMenu = PauseMenuController.Instance;
+            if (pauseMenu != null) pauseMenu.Paused += SaveActiveWave;
+            if (upgrades != null) upgrades.PoolPurchased += RefreshOfferAfterPoolPurchase;
             panel.Bind(() => Accept(), () => Reject());
             if (SavedProgress?.SavedWave is ActiveWaveSave saved)
             {
@@ -107,6 +111,8 @@ namespace ParadiseTycoon.Ship
         void OnDestroy()
         {
             if (guestService != null) guestService.WaveCompleted -= OnWaveCompleted;
+            if (pauseMenu != null) pauseMenu.Paused -= SaveActiveWave;
+            if (upgrades != null) upgrades.PoolPurchased -= RefreshOfferAfterPoolPurchase;
         }
 
         void Update()
@@ -225,6 +231,11 @@ namespace ParadiseTycoon.Ship
         {
             State = ShipWaveState.Departing;
             ship.Depart(NextOffer);
+        }
+
+        void RefreshOfferAfterPoolPurchase()
+        {
+            if (State == ShipWaveState.Offered) NextOffer();
         }
 
         void NextOffer()

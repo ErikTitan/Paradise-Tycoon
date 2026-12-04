@@ -1,3 +1,4 @@
+using System;
 using UnityEngine;
 using UnityEngine.UI;
 using UnityEngine.EventSystems;
@@ -23,6 +24,7 @@ namespace ParadiseTycoon.Scrum104
         Text effectsVolumeLabel;
         float previousTimeScale = 1f;
         GameObject previousSelection;
+        internal event Action Paused;
         public bool IsPaused { get; private set; }
         public float Volume { get; private set; }
         public float MusicVolume => Volume;
@@ -72,6 +74,7 @@ namespace ParadiseTycoon.Scrum104
             pauseButton.gameObject.SetActive(false);
             PlayClick();
             if (EventSystem.current != null) EventSystem.current.SetSelectedGameObject(resumeButton.gameObject);
+            Paused?.Invoke();
         }
 
         public void Resume()
