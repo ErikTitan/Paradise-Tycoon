@@ -160,8 +160,8 @@ namespace ParadiseTycoon.GameState.Editor
                 Assert.That(state.CompletedWaves, Is.EqualTo(2));
                 var result = guests.GetComponent<WaveResultsController>().Current;
                 Assert.That(state.Coins, Is.EqualTo(coinsAfterPurchase + result.Coins));
-                Assert.That(state.Reputation, Is.EqualTo(reputationAfterPurchase + result.Stars));
-                Assert.That(state.TryCompleteWave(poolWaveId, result.Coins, result.Stars), Is.False);
+                Assert.That(state.Reputation, Is.EqualTo(reputationAfterPurchase + result.Reputation));
+                Assert.That(state.TryCompleteWave(poolWaveId, result.Coins, result.Reputation), Is.False);
             }
             finally
             {

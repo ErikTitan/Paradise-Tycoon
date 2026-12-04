@@ -12,9 +12,11 @@ namespace ParadiseTycoon.WaveResults
         public double[] StarThresholds = { .2, .4, .6, .8 };
         public int CoinsPerCompletedRequest = 5;
         public double[] StarRewardMultipliers = { .5, .75, 1, 1.25, 1.5 };
+        public int[] ReputationPerStar = { 0, 1, 2, 3, 5 };
 
         public void Validate()
         {
+            CalculateReputation(1, 0);
             if (!Finite(FullSatisfactionWaitSeconds) || FullSatisfactionWaitSeconds < 0
                 || !Finite(ZeroSatisfactionWaitSeconds) || ZeroSatisfactionWaitSeconds <= FullSatisfactionWaitSeconds)
                 throw new ArgumentException("Wait thresholds must be finite, nonnegative and increasing.");
@@ -36,6 +38,21 @@ namespace ParadiseTycoon.WaveResults
                     throw new ArgumentException("Reward multipliers must be finite, nonnegative and nondecreasing.");
                 previous = value;
             }
+        }
+
+        public int CalculateReputation(int stars, int completed)
+        {
+            if (ReputationPerStar == null || ReputationPerStar.Length != 5)
+                throw new ArgumentException("Five reputation rewards are required.");
+            int previous = 0;
+            foreach (int value in ReputationPerStar)
+            {
+                if (value < previous)
+                    throw new ArgumentException("Reputation rewards must be nonnegative and nondecreasing.");
+                previous = value;
+            }
+            if (stars < 1 || stars > 5 || completed < 0) throw new ArgumentOutOfRangeException();
+            return completed == 0 ? 0 : ReputationPerStar[stars - 1];
         }
 
         static bool Finite(double value) => !double.IsNaN(value) && !double.IsInfinity(value);
@@ -76,7 +93,7 @@ namespace ParadiseTycoon.WaveResults
                 int byImpact = b.LostSatisfactionPoints.CompareTo(a.LostSatisfactionPoints);
                 return byImpact != 0 ? byImpact : StringComparer.Ordinal.Compare(a.Stats.ServiceId, b.Stats.ServiceId);
             });
-            return new WaveResult(summary.WaveId, requested, completed, satisfaction, stars, (int)reward, services);
+            return new WaveResult(summary.WaveId, requested, completed, satisfaction, stars, (int)reward, services, rules.CalculateReputation(stars, completed));
         }
     }
 }

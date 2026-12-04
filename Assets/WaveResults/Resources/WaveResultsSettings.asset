@@ -20,11 +20,12 @@ MonoBehaviour:
     - 0.4
     - 0.6
     - 0.8
-    CoinsPerCompletedRequest: 5
+    CoinsPerCompletedRequest: 10
     StarRewardMultipliers:
     - 0.5
     - 0.75
     - 1
     - 1.25
     - 1.5
+    ReputationPerStar: 0000000001000000020000000300000005000000
   successfulWave: {fileID: 8300000, guid: d9a58f7b06434e4e4833a0e5b10b1397, type: 3}
