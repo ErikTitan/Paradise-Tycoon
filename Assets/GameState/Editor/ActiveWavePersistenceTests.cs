@@ -6,6 +6,7 @@ using NUnit.Framework;
 using ParadiseTycoon.Buildings;
 using ParadiseTycoon.Guests;
 using ParadiseTycoon.Ship;
+using ParadiseTycoon.WaveResults;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -43,7 +44,6 @@ namespace ParadiseTycoon.GameState.Editor
                 ships = Find<ShipWaveController>();
                 boat = Find<ShipVisual>();
                 guests = Find<GuestServiceController>();
-                guests.CalculateWaveReputation = (_, _) => 3;
 
                 // Send an oversized group to one station so some guests have to wait.
                 var offerSettings = new SerializedObject(ships);
@@ -120,15 +120,16 @@ namespace ParadiseTycoon.GameState.Editor
                     guests.SendMessage("Advance", 1f);
                 Assert.That(guests.IsRunning, Is.False);
                 Assert.That(state.CompletedWaves, Is.EqualTo(1));
-                Assert.That(state.Reputation, Is.EqualTo(3));
+                int earnedReputation = guests.GetComponent<WaveResultsController>().Current.Reputation;
+                Assert.That(state.Reputation, Is.EqualTo(earnedReputation));
                 Assert.That(state.Coins, Is.GreaterThan(10000));
 
                 yield return SceneManager.UnloadSceneAsync(scene);
                 yield return EditorSceneManager.LoadSceneAsyncInPlayMode(main, load);
                 yield return null;
                 Assert.That(ships.CurrentOffer.WaveId, Is.EqualTo("wave-002"));
-                Assert.That(state.Reputation, Is.EqualTo(3));
-                Assert.That(state.TryCompleteWave(waveId, 100, 3), Is.False);
+                Assert.That(state.Reputation, Is.EqualTo(earnedReputation));
+                Assert.That(state.TryCompleteWave(waveId, 100, earnedReputation), Is.False);
             }
             finally
             {

@@ -44,7 +44,11 @@ namespace ParadiseTycoon.Buildings
         void EnsureState()
         {
             if (state == null)
-                BindState(new ResortGameState(Application.persistentDataPath, buildings, startingCoins, economy));
+            {
+                var progression = Resources.Load<ResortProgressionSettings>("ResortProgressionSettings");
+                int coins = progression != null ? progression.startingCoins : startingCoins;
+                BindState(new ResortGameState(Application.persistentDataPath, buildings, coins, economy, progression));
+            }
         }
 
         void Start()
@@ -242,7 +246,7 @@ namespace ParadiseTycoon.Buildings
             }
 
             feedback = selected.Level == quotedLevel && state.TryPurchaseUpgrade(selected.BuildingId, quotedLevel, next.Cost)
-                ? $"Vylepšenie dokončené. Úroveň {quotedLevel + 1}."
+                ? "Vylepšenie dokončené."
                 : "Vylepšenie sa nepodarilo. Skús znova.";
             Refresh();
         }

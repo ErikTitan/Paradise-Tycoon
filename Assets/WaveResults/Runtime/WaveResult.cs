@@ -80,10 +80,11 @@ namespace ParadiseTycoon.WaveResults
         public double Satisfaction { get; }
         public int Stars { get; }
         public int Coins { get; }
+        public int Reputation { get; }
         public ReadOnlyCollection<ServiceRating> ServicesByImpact { get; }
 
         internal WaveResult(string waveId, int requested, int completed, double satisfaction,
-            int stars, int coins, List<ServiceRating> services)
+            int stars, int coins, List<ServiceRating> services, int reputation = 0)
         {
             WaveId = waveId;
             RequestedCount = requested;
@@ -91,6 +92,7 @@ namespace ParadiseTycoon.WaveResults
             Satisfaction = satisfaction;
             Stars = stars;
             Coins = coins;
+            Reputation = reputation;
             ServicesByImpact = services.AsReadOnly();
         }
     }

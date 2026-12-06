@@ -16,6 +16,7 @@ namespace ParadiseTycoon.WaveResults
         ResortGameState state;
         WaveResultsController results;
         WaveRatingRules rules;
+        WaveResult calculatedResult;
         Func<string, IReadOnlyList<GuestRequestResult>, int> rewardCalculator;
         Func<string, IReadOnlyList<GuestRequestResult>, int> reputationCalculator;
         Dictionary<string, string> names;
@@ -60,7 +61,7 @@ namespace ParadiseTycoon.WaveResults
         {
             guests = source;
             state = upgrades.GameState;
-            if (state == null || guests.CalculateWaveReward != null)
+            if (state == null || guests.CalculateWaveReward != null || guests.CalculateWaveReputation != null)
             {
                 Debug.LogError("Wave results could not connect to the shared state or reward calculator.", this);
                 enabled = false;
@@ -75,14 +76,11 @@ namespace ParadiseTycoon.WaveResults
             rules.Validate();
             ship = roots.SelectMany(root => root.GetComponentsInChildren<ShipWaveController>(true)).FirstOrDefault();
             results = gameObject.AddComponent<WaveResultsController>();
-            results.Bind(guests, new SettledRewardStore(state), ReturnToIsland, DisplayName, rules);
+            results.Bind(guests, new SettledRewardStore(state), ReturnToIsland, DisplayName, rules, ProgressText);
             rewardCalculator = CalculateReward;
             guests.CalculateWaveReward = rewardCalculator;
-            if (guests.CalculateWaveReputation == null)
-            {
-                reputationCalculator = CalculateReputation;
-                guests.CalculateWaveReputation = reputationCalculator;
-            }
+            reputationCalculator = (id, requests) => EvaluateOnce(id, requests).Reputation;
+            guests.CalculateWaveReputation = reputationCalculator;
 
             if (ship != null && ship.CompletionSound == null)
             {
@@ -95,16 +93,27 @@ namespace ParadiseTycoon.WaveResults
 
         int CalculateReward(string waveId, IReadOnlyList<GuestRequestResult> requests)
         {
-            var result = RateWave(waveId, requests);
+            var result = EvaluateOnce(waveId, requests);
             if (ship != null) ship.SetResultPending(true);
             return result.Coins;
         }
 
-        int CalculateReputation(string waveId, IReadOnlyList<GuestRequestResult> requests) =>
-            Math.Min(RateWave(waveId, requests).Stars, int.MaxValue - state.Reputation);
+        WaveResult EvaluateOnce(string waveId, IReadOnlyList<GuestRequestResult> requests)
+        {
+            if (calculatedResult == null || calculatedResult.WaveId != waveId)
+                calculatedResult = WaveRatingCalculator.Evaluate(
+                    GuestWaveSummaryAdapter.Create(waveId, requests, DisplayName), rules);
+            return calculatedResult;
+        }
 
-        WaveResult RateWave(string waveId, IReadOnlyList<GuestRequestResult> requests) =>
-            WaveRatingCalculator.Evaluate(GuestWaveSummaryAdapter.Create(waveId, requests, DisplayName), rules);
+        string ProgressText()
+        {
+            if (state.GetBuildingLevel("pool", 0) > 0)
+                return "Celková reputácia: " + state.Reputation;
+            return state.PoolReputationMissing == 0
+                ? "Reputácia: " + state.Reputation + "    Bazén odomknutý    Cena: " + state.PoolPurchaseCost + " mincí"
+                : "Reputácia k bazénu: " + state.Reputation + " / " + state.PoolReputationThreshold;
+        }
 
         void ReturnToIsland()
         {
@@ -113,7 +122,7 @@ namespace ParadiseTycoon.WaveResults
 
         AudioClip SelectCompletionSound(string waveId, IReadOnlyList<GuestRequestResult> requests)
         {
-            var result = RateWave(waveId, requests);
+            var result = EvaluateOnce(waveId, requests);
             return result.Stars >= 4 && settings != null ? settings.successfulWave : null;
         }
 

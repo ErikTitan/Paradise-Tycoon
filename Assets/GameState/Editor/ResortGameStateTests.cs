@@ -236,6 +236,59 @@ namespace ParadiseTycoon.GameState.Editor
             Assert.That(Open().ResortValue, Is.EqualTo(3450));
         }
 
+        [Test]
+        public void ReputationAndCoinsAreAtomicAcrossRetriesReloadAndNewGame()
+        {
+            var state = Open(200);
+            Assert.That(state.Reputation, Is.Zero);
+            Assert.That(state.TryBeginWave("reputation-1"), Is.True);
+            Assert.That(state.TryCompleteWave("reputation-1", 100, -1), Is.False);
+            var blocked = Directory.CreateDirectory(SavePath + ".tmp");
+            Assert.That(state.TryCompleteWave("reputation-1", 100, 5), Is.False);
+            Assert.That(state.Coins, Is.EqualTo(200));
+            Assert.That(state.Reputation, Is.Zero);
+            Assert.That(state.HasCompletedWave("reputation-1"), Is.False);
+            blocked.Delete();
+            Assert.That(state.TryCompleteWave("reputation-1", 100, 5), Is.True);
+            Assert.That(state.TryCompleteWave("reputation-1", 100, 5), Is.False);
+            var restored = Open(200);
+            Assert.That(restored.Coins, Is.EqualTo(300));
+            Assert.That(restored.Reputation, Is.EqualTo(5));
+            Assert.That(restored.TryBeginWave("reputation-1"), Is.False);
+            Assert.That(restored.TryBeginWave("weak-wave"), Is.True);
+            Assert.That(restored.TryCompleteWave("weak-wave", 10, 0), Is.True);
+            Assert.That(restored.Reputation, Is.EqualTo(5));
+            Assert.That(restored.TryBeginWave("overflow"), Is.True);
+            Assert.That(restored.TryCompleteWave("overflow", 10, int.MaxValue), Is.False);
+            Assert.That(restored.Coins, Is.EqualTo(310));
+            Assert.That(restored.TryCompleteWave("overflow", 0, 25), Is.True);
+            Assert.That(restored.PoolReputationMissing == 0, Is.True);
+            Assert.That(restored.Reputation, Is.EqualTo(30));
+            Assert.That(restored.TryNewGame(), Is.True);
+            Assert.That(Open(200).Reputation, Is.Zero);
+            Assert.That(Open(200).Coins, Is.EqualTo(200));
+        }
+
+        [Test]
+        public void VersionTwoSaveKeepsProgressAndStartsReputationAtZero()
+        {
+            var state = Open(731);
+            Assert.That(state.TryBeginWave("old-wave"), Is.True);
+            Assert.That(state.TryCompleteWave("old-wave", 10), Is.True);
+            string old = File.ReadAllText(SavePath).Replace("\"version\":3", "\"version\":2")
+                .Replace(",\"reputation\":0", "");
+            File.WriteAllText(SavePath, old);
+            var restored = Open();
+            Assert.That(restored.SaveError, Is.Null);
+            Assert.That(restored.Coins, Is.EqualTo(741));
+            Assert.That(restored.HasCompletedWave("old-wave"), Is.True);
+            Assert.That(restored.Reputation, Is.Zero);
+            Assert.That(restored.TryBeginWave("new-wave"), Is.True);
+            Assert.That(restored.TryCompleteWave("new-wave", 20, 3), Is.True);
+            Assert.That(Open().Reputation, Is.EqualTo(3));
+            Assert.That(Open().Coins, Is.EqualTo(761));
+        }
+
         [TestCase("{\"version\":99}")]
         [TestCase("{broken")]
         public void IncompatibleOrDamagedSaveIsPreserved(string content)

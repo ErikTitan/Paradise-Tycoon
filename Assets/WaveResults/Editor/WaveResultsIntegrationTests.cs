@@ -45,6 +45,9 @@ namespace ParadiseTycoon.WaveResults.Editor
                 Find<BuildingUpgradeController>().BindState(state);
                 guests = Find<GuestServiceController>();
                 ships = Find<ShipWaveController>();
+                var shipSettings = new UnityEditor.SerializedObject(ships);
+                shipSettings.FindProperty("seed").intValue = 162;
+                shipSettings.ApplyModifiedPropertiesWithoutUndo();
                 boat = Find<ShipVisual>();
                 hud = Find<ResortHud>();
             }
@@ -61,6 +64,7 @@ namespace ParadiseTycoon.WaveResults.Editor
                 for (int wave = 1; wave <= 2; wave++)
                 {
                     int before = state.Coins;
+                    int reputationBefore = state.Reputation;
                     string id = ships.CurrentOffer.WaveId;
                     Assert.That(ships.Accept(), Is.True);
                     boat.Complete();
@@ -73,14 +77,19 @@ namespace ParadiseTycoon.WaveResults.Editor
                     var expected = WaveRatingCalculator.Evaluate(GuestWaveSummaryAdapter.Create(id, guests.CaptureRequests()), settings.rating);
                     Assert.That(results.Current.Stars, Is.EqualTo(expected.Stars));
                     Assert.That(state.Coins, Is.EqualTo(before + expected.Coins));
+                    Assert.That(state.Reputation, Is.EqualTo(reputationBefore + expected.Reputation));
+                    Assert.That(results.Current.Reputation, Is.EqualTo(expected.Reputation));
                     Assert.That(state.CompletedWaves, Is.EqualTo(wave));
                     Assert.That(hud.CoinsText, Is.EqualTo(state.Coins.ToString("N0", CultureInfo.GetCultureInfo("sk-SK"))));
                     results.RetryPendingResult();
                     results.enabled = false;
                     results.enabled = true;
                     Assert.That(state.Coins, Is.EqualTo(before + expected.Coins));
+                    Assert.That(state.Reputation, Is.EqualTo(reputationBefore + expected.Reputation));
+                    Assert.That(results.Current.Reputation, Is.EqualTo(expected.Reputation));
                     var loaded = new ResortGameState(directory, buildings, 10000, new ResortEconomySettings());
                     Assert.That(loaded.Coins, Is.EqualTo(state.Coins));
+                    Assert.That(loaded.Reputation, Is.EqualTo(state.Reputation));
                     Assert.That(loaded.HasCompletedWave(id), Is.True);
                     Assert.That(loaded.TryBeginWave(id), Is.False);
                     boat.Complete();
@@ -102,6 +111,109 @@ namespace ParadiseTycoon.WaveResults.Editor
                 Assert.That(results.Current.ServicesByImpact[0].AverageWaitSeconds, Is.GreaterThan(settings.rating.FullSatisfactionWaitSeconds));
                 results.ReturnToIsland();
                 Assert.That(state.CompletedWaves, Is.EqualTo(3));
+            }
+            finally
+            {
+                SceneManager.sceneLoaded -= BindBeforeStart;
+                if (scene.IsValid()) SceneManager.UnloadSceneAsync(scene);
+                if (Directory.Exists(directory)) Directory.Delete(directory, true);
+            }
+            yield return null;
+            yield return new ExitPlayMode();
+        }
+
+        [Test]
+        public void ReputationTracksRatingWithoutPenaltiesOrEmptyRewards()
+        {
+            var rules = new WaveRatingRules();
+            int previous = int.MaxValue;
+            for (int wait = 0; wait <= 80; wait++)
+            {
+                var summary = new WaveSummary("rating", new[] { new ServiceWaveStats("hotel", "Hotel", 10, 10, wait * 10) });
+                var result = WaveRatingCalculator.Evaluate(summary, rules);
+                Assert.That(result.Reputation, Is.InRange(0, previous));
+                previous = result.Reputation;
+            }
+            var empty = new WaveSummary("empty", new[] { new ServiceWaveStats("hotel", "Hotel", 10, 0, 0) });
+            Assert.That(WaveRatingCalculator.Evaluate(empty, rules).Reputation, Is.Zero);
+            rules.ReputationPerStar = new[] { 0, 1, 3, 2, 5 };
+            Assert.Throws<ArgumentException>(() => WaveRatingCalculator.Evaluate(empty, rules));
+        }
+
+        [UnityTest]
+        public IEnumerator NewGameProgressionToFirstUpgradeAndPoolPurchase()
+        {
+            yield return new EnterPlayMode();
+            const string main = "Assets/Scenes/Main.unity";
+            string directory = Path.Combine(Path.GetTempPath(), "ParadiseTycoon-Progression-" + Guid.NewGuid().ToString("N"));
+            Scene scene = default;
+            ResortGameState state = null;
+            GuestServiceController guests = null;
+            ShipWaveController ships = null;
+            ShipVisual boat = null;
+            ResortBuilding[] progressionBuildings = null;
+            var progression = Resources.Load<ResortProgressionSettings>("ResortProgressionSettings");
+            Assert.That(progression, Is.Not.Null);
+            void BindBeforeStart(Scene loaded, LoadSceneMode mode)
+            {
+                if (loaded.path != main) return;
+                scene = loaded;
+                var roots = loaded.GetRootGameObjects();
+                T Find<T>() where T : Component => roots.SelectMany(root => root.GetComponentsInChildren<T>(true)).Single();
+                var buildings = roots.SelectMany(root => root.GetComponentsInChildren<ResortBuilding>(true)).ToArray();
+                progressionBuildings = buildings;
+                state = new ResortGameState(directory, buildings, progression.startingCoins, new ResortEconomySettings(), progression);
+                Find<BuildingUpgradeController>().BindState(state);
+                guests = Find<GuestServiceController>();
+                ships = Find<ShipWaveController>();
+                var shipSettings = new UnityEditor.SerializedObject(ships);
+                shipSettings.FindProperty("seed").intValue = 162;
+                shipSettings.ApplyModifiedPropertiesWithoutUndo();
+                boat = Find<ShipVisual>();
+            }
+            SceneManager.sceneLoaded += BindBeforeStart;
+            try
+            {
+                yield return EditorSceneManager.LoadSceneAsyncInPlayMode(main, new LoadSceneParameters(LoadSceneMode.Additive));
+                yield return null;
+                int upgradeWave = 0, poolWave = 0;
+                var results = guests.GetComponent<WaveResultsController>();
+                for (int wave = 1; wave <= 40; wave++)
+                {
+                    Assert.That(ships.Accept(), Is.True);
+                    boat.Complete();
+                    yield return null;
+                    FinishService(guests);
+                    Assert.That(results.Current, Is.Not.Null);
+                    boat.Complete();
+                    results.ReturnToIsland();
+                    if (upgradeWave == 0 && state.Coins >= 300)
+                    {
+                        Assert.That(state.TryPurchaseUpgrade("beach_bar", 1, 300), Is.True);
+                        upgradeWave = wave;
+                    }
+                    if (upgradeWave > 0 && state.PoolReputationMissing == 0 && state.Coins >= state.PoolPurchaseCost)
+                    {
+                        int coins = state.Coins;
+                        int reputation = state.Reputation;
+                        Assert.That(state.TryPurchasePool(), Is.True);
+                        Assert.That(state.Coins, Is.EqualTo(coins - progression.poolPrice));
+                        Assert.That(state.Reputation, Is.EqualTo(reputation));
+                        Assert.That(state.TryPurchasePool(), Is.False);
+                        var restored = new ResortGameState(directory, progressionBuildings,
+                            progression.startingCoins, new ResortEconomySettings(), progression);
+                        Assert.That(restored.GetBuildingLevel("pool", 0), Is.EqualTo(1));
+                        Assert.That(restored.GetBuildingLevel("beach_bar", 1), Is.EqualTo(2));
+                        Assert.That(restored.Coins, Is.EqualTo(state.Coins));
+                        Assert.That(restored.Reputation, Is.EqualTo(reputation));
+                        Assert.That(restored.TryPurchasePool(), Is.False);
+                        poolWave = wave;
+                        break;
+                    }
+                }
+                Assert.That(upgradeWave, Is.GreaterThan(0));
+                Assert.That(poolWave, Is.GreaterThanOrEqualTo(upgradeWave));
+                Debug.Log($"Progression check: first upgrade after {upgradeWave} waves; pool purchased after {poolWave} waves; coins={state.Coins}, reputation={state.Reputation}.");
             }
             finally
             {
