@@ -38,6 +38,8 @@ namespace ParadiseTycoon.GameState.Editor
             ShipVisual boat = null;
             GuestServiceController guests = null;
             float previousTimeScale = Time.timeScale;
+            var progression = Resources.Load<ResortProgressionSettings>("ResortProgressionSettings");
+            Assert.That(progression, Is.Not.Null);
 
             void BindBeforeStart(Scene loaded, LoadSceneMode mode)
             {
@@ -47,7 +49,7 @@ namespace ParadiseTycoon.GameState.Editor
                 T Find<T>() where T : Component => roots.SelectMany(root => root.GetComponentsInChildren<T>(true)).Single();
                 buildings = roots.SelectMany(root => root.GetComponentsInChildren<ResortBuilding>(true)).ToArray();
                 pool = buildings.Single(building => building.BuildingId == "pool");
-                state = new ResortGameState(directory, buildings, 10000, new ResortEconomySettings());
+                state = new ResortGameState(directory, buildings, progression.startingCoins, new ResortEconomySettings(), progression);
                 upgrades = Find<BuildingUpgradeController>();
                 upgrades.BindState(state);
                 hud = Find<ResortHud>();
@@ -57,9 +59,6 @@ namespace ParadiseTycoon.GameState.Editor
                 guests = Find<GuestServiceController>();
                 var offerSettings = new SerializedObject(ships);
                 offerSettings.FindProperty("seed").intValue = 17;
-                offerSettings.FindProperty("minGuests").intValue = 1;
-                offerSettings.FindProperty("maxGuests").intValue = 1;
-                offerSettings.FindProperty("maxRequestsPerGuest").intValue = 1;
                 offerSettings.ApplyModifiedPropertiesWithoutUndo();
             }
 
@@ -83,24 +82,30 @@ namespace ParadiseTycoon.GameState.Editor
                 Assert.That(ships.CurrentOffer.RequestsPerService.Any(entry => entry.Key == "pool"), Is.False);
 
                 hud.BuildButton.OnPointerClick(pointer);
-                Assert.That(terms.text, Does.Contain("Chýbajúca reputácia: 5"));
+                Assert.That(terms.text, Does.Contain($"Chýbajúca reputácia: {progression.poolReputationRequired}"));
                 Assert.That(price.text, Is.Empty);
                 Assert.That(buy.gameObject.activeSelf, Is.False);
                 close.OnPointerClick(pointer);
 
-                Assert.That(ships.Accept(), Is.True);
-                boat.Complete();
-                yield return null;
-                yield return null;
-                FinishGuestService(guests);
-                boat.Complete();
-                var results = UnityEngine.Object.FindObjectsByType<WaveResultsPanel>().Single(panel => panel.IsVisible);
-                results.GetComponentsInChildren<Button>().Single(button => button.name == "ReturnToIsland").OnPointerClick(pointer);
-                Assert.That(state.Reputation, Is.EqualTo(state.PoolReputationThreshold));
+                while (state.PoolReputationMissing > 0 || state.Coins < state.PoolPurchaseCost)
+                {
+                    Assert.That(state.CompletedWaves, Is.LessThan(30), "Pool still unavailable after 30 waves.");
+                    Assert.That(ships.CurrentOffer.RequestsPerService.Any(entry => entry.Key == "pool"), Is.False);
+                    Assert.That(ships.Accept(), Is.True);
+                    boat.Complete();
+                    yield return null;
+                    yield return null;
+                    FinishGuestService(guests);
+                    boat.Complete();
+                    var results = UnityEngine.Object.FindObjectsByType<WaveResultsPanel>().Single(panel => panel.IsVisible);
+                    results.GetComponentsInChildren<Button>().Single(button => button.name == "ReturnToIsland").OnPointerClick(pointer);
+                }
+                int wavesBeforePurchase = state.CompletedWaves;
+                int reputationBeforePurchase = state.Reputation;
 
                 hud.BuildButton.OnPointerClick(pointer);
                 var limitedFunds = new ResortGameState(Path.Combine(directory, "limited-funds"), buildings,
-                    state.PoolPurchaseCost - 1, new ResortEconomySettings());
+                    state.PoolPurchaseCost - 1, new ResortEconomySettings(), progression);
                 Assert.That(limitedFunds.TryBeginWave("unlock"), Is.True);
                 Assert.That(limitedFunds.TryCompleteWave("unlock", 0, limitedFunds.PoolReputationThreshold), Is.True);
                 upgrades.BindState(limitedFunds);
@@ -116,18 +121,18 @@ namespace ParadiseTycoon.GameState.Editor
                 buy.OnPointerClick(pointer);
                 buy.OnPointerClick(pointer);
                 Assert.That(state.Coins, Is.EqualTo(coinsBefore - state.PoolPurchaseCost));
-                Assert.That(state.Reputation, Is.EqualTo(state.PoolReputationThreshold));
+                Assert.That(state.Reputation, Is.EqualTo(reputationBeforePurchase));
                 Assert.That(visual.gameObject.activeSelf, Is.True);
                 Assert.That(visual.sprite, Is.EqualTo(pool.GetLevel(1).Sprite));
 
-                // The ship module still needs to refresh the offer already shown at purchase time.
-                for (int offer = 0; offer < 32 && !ships.CurrentOffer.RequestsPerService.Any(entry => entry.Key == "pool"); offer++)
-                    Assert.That(ships.Reject(), Is.True);
+                Assert.That(ships.CurrentOffer.RequestsPerService.Any(entry => entry.Key == "pool"), Is.True);
+                Assert.That(ships.Reject(), Is.True);
                 Assert.That(ships.CurrentOffer.RequestsPerService.Any(entry => entry.Key == "pool"), Is.True);
                 string poolWaveId = ships.CurrentOffer.WaveId;
                 int coinsAfterPurchase = state.Coins;
                 int reputationAfterPurchase = state.Reputation;
                 Assert.That(ships.Accept(), Is.True);
+                Assert.That(state.FirstPoolWavePending, Is.False);
                 boat.Complete();
                 yield return null;
                 yield return null;
@@ -157,7 +162,7 @@ namespace ParadiseTycoon.GameState.Editor
                 FinishGuestService(guests);
                 Assert.That(guests.CaptureRequests().Any(request => request.ServiceId == "pool" &&
                     request.State == GuestRequestState.Completed), Is.True);
-                Assert.That(state.CompletedWaves, Is.EqualTo(2));
+                Assert.That(state.CompletedWaves, Is.EqualTo(wavesBeforePurchase + 1));
                 var result = guests.GetComponent<WaveResultsController>().Current;
                 Assert.That(state.Coins, Is.EqualTo(coinsAfterPurchase + result.Coins));
                 Assert.That(state.Reputation, Is.EqualTo(reputationAfterPurchase + result.Reputation));

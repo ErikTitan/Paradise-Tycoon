@@ -39,6 +39,7 @@ namespace ParadiseTycoon.GameState
         {
             public int version, coins = -1, energy = -1, maxEnergy = -1, gems = -1;
             public int reputation;
+            public bool firstPoolWavePending;
             public SavedBuilding[] buildings;
             public string[] completedWaveIds;
             public ActiveWaveSave activeWave;
@@ -61,6 +62,7 @@ namespace ParadiseTycoon.GameState
         public int MaxEnergy => current.maxEnergy;
         public int Gems => current.gems;
         public int Reputation => current.reputation;
+        public bool FirstPoolWavePending => current.firstPoolWavePending;
         public int PoolReputationThreshold { get; }
         public int PoolReputationMissing => Math.Max(0, PoolReputationThreshold - Reputation);
         public int PoolPurchaseCost { get; }
@@ -234,6 +236,8 @@ namespace ParadiseTycoon.GameState
             next.coins -= cost;
             next.buildings = (SavedBuilding[])current.buildings.Clone();
             next.buildings[index].level++;
+            if (next.buildings[index].id == ResortBuilding.PoolId && next.buildings[index].level == 1)
+                next.firstPoolWavePending = true;
             return Commit(next);
         }
 
@@ -274,6 +278,7 @@ namespace ParadiseTycoon.GameState
 
             var next = current.Copy();
             next.activeWave = wave;
+            next.firstPoolWavePending = false;
             return Commit(next, notify: !IsWaveActive);
         }
 
