@@ -72,7 +72,7 @@ namespace ParadiseTycoon.Ship
         /// Returns null when no service is available yet. The wave number is only consumed when a wave
         /// really starts, so rejected offers do not advance the player's progress.
         /// </summary>
-        public ShipOffer Next(IReadOnlyCollection<string> availableServiceIds, int waveNumber)
+        public ShipOffer Next(IReadOnlyCollection<string> availableServiceIds, int waveNumber, string requiredService = null)
         {
             var services = availableServiceIds?.Where(id => !string.IsNullOrEmpty(id)).Distinct(StringComparer.Ordinal).ToArray();
             if (services == null || services.Length == 0) return null;
@@ -80,7 +80,7 @@ namespace ParadiseTycoon.Ship
             string waveId = WaveId(waveNumber);
             int guestCount = random.Next(minGuests, maxGuests + 1);
             var guestIds = new List<string>(guestCount);
-            var guestRequests = new List<IReadOnlyList<string>>(guestCount);
+            var guestRequests = new List<string[]>(guestCount);
             for (int i = 0; i < guestCount; i++)
             {
                 int count = random.Next(1, Math.Min(maxRequestsPerGuest, services.Length) + 1);
@@ -88,6 +88,11 @@ namespace ParadiseTycoon.Ship
                 // Distinct services per guest, in a random visiting order.
                 guestRequests.Add(services.OrderBy(_ => random.Next()).Take(count).ToArray());
             }
+            // Keep the offer size and each guest's request count when introducing a new service.
+            if (requiredService != null && services.Contains(requiredService) &&
+                !guestRequests.Any(requests => requests.Contains(requiredService)))
+                guestRequests[random.Next(guestCount)][0] = requiredService;
+
             return new ShipOffer(waveId, guestIds, guestRequests);
         }
     }

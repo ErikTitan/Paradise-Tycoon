@@ -155,6 +155,7 @@ namespace ParadiseTycoon.GameState.Editor
             Assert.That(state.Reputation, Is.EqualTo(4));
             var restored = new ResortGameState(directory, buildings, 899, settings);
             Assert.That(restored.GetBuildingLevel("pool", -1), Is.EqualTo(1));
+            Assert.That(restored.FirstPoolWavePending, Is.True);
             Assert.That(restored.Coins, Is.Zero);
             Assert.That(restored.Reputation, Is.EqualTo(4));
         }

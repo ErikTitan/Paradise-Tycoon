@@ -88,10 +88,11 @@ namespace ParadiseTycoon.Ship
             if (pauseMenu != null) pauseMenu.Paused += SaveActiveWave;
             if (upgrades != null) upgrades.PoolPurchased += RefreshOfferAfterPoolPurchase;
             panel.Bind(() => Accept(), () => Reject());
-            if (SavedProgress?.SavedWave is ActiveWaveSave saved)
+            // Build the first offer from restored ownership even if this Start runs before upgrades.Start.
+            var progress = SavedProgress;
+            if (progress != null) upgrades.ApplyBuildingLevels();
+            if (progress?.SavedWave is ActiveWaveSave saved)
             {
-                // A saved guest can use a purchased station before the upgrade controller's Start runs.
-                upgrades.ApplyBuildingLevels();
                 RestoreWave(saved);
             }
             else NextOffer();
@@ -247,7 +248,8 @@ namespace ParadiseTycoon.Ship
                 return;
             }
             WaveNumber = FirstUnusedWaveNumber(WaveNumber);
-            CurrentOffer = generator.Next(AvailableServices(), WaveNumber);
+            string requiredService = SavedProgress?.FirstPoolWavePending == true ? ResortBuilding.PoolId : null;
+            CurrentOffer = generator.Next(AvailableServices(), WaveNumber, requiredService);
             if (CurrentOffer == null)
             {
                 State = ShipWaveState.WaitingForServices;
