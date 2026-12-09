@@ -26,13 +26,17 @@ namespace ParadiseTycoon.Ship
             reject.onClick.AddListener(() => rejectAction());
         }
 
-        internal void Show(ShipOffer offer, Func<string, string> displayName)
+        internal void Show(ShipOffer offer, Func<string, string> displayName, string newServiceId = null)
         {
             title.text = "Prichádza loď";
             summary.text = $"Hostia: {offer.GuestCount}   •   Požiadavky: {offer.RequestCount}";
             var text = new StringBuilder();
             foreach (var service in offer.RequestsPerService)
-                text.Append(displayName(service.Key)).Append("  ×").Append(service.Value).Append('\n');
+            {
+                text.Append(displayName(service.Key)).Append("  ×").Append(service.Value);
+                if (service.Key == newServiceId) text.Append("  <color=#FFD86B>nová služba</color>");
+                text.Append('\n');
+            }
             services.text = text.ToString().TrimEnd();
             SetButtons(true);
             gameObject.SetActive(true);
