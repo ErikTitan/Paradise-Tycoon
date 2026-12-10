@@ -40,6 +40,12 @@ namespace ParadiseTycoon.Ship
         }
 
         public IReadOnlyList<string> GetRequests(int guestIndex) => requests[guestIndex];
+        public IReadOnlyList<string> GuestIds => guestIds;
+
+        /// <summary>Rebuilds an accepted ship from saved passengers: same ID, guests and requests in the same order.</summary>
+        public static ShipOffer FromPassengers(string waveId, IReadOnlyList<AcceptedGuest> passengers) =>
+            new(waveId, passengers.Select(guest => guest.guestId).ToArray(),
+                passengers.Select(guest => (IReadOnlyList<string>)guest.serviceIds).ToArray());
 
         /// <summary>Fresh copies for the guest service, so nothing outside can change the stored offer.</summary>
         public List<AcceptedGuest> CreatePassengers()
@@ -94,6 +100,31 @@ namespace ParadiseTycoon.Ship
                 guestRequests[random.Next(guestCount)][0] = requiredService;
 
             return new ShipOffer(waveId, guestIds, guestRequests);
+        }
+
+        /// <summary>
+        /// First ship after a service was bought (SCRUM-174): the other services get an ordinary offer, exactly as
+        /// before the purchase, and the new service is added on top at about half of the usual demand per service.
+        /// Returns null when the new service is not one of the available ones.
+        /// </summary>
+        public ShipOffer NextIntroduction(IReadOnlyCollection<string> availableServiceIds, string newServiceId, int waveNumber)
+        {
+            if (string.IsNullOrEmpty(newServiceId) || availableServiceIds == null || !availableServiceIds.Contains(newServiceId))
+                return null;
+            var others = availableServiceIds.Where(id => id != newServiceId).ToArray();
+            var usual = Next(others.Length > 0 ? others : new[] { newServiceId }, waveNumber);
+            if (others.Length == 0) return usual;
+
+            // Usual demand per service = requests in this offer divided by the services it asks for.
+            float perService = usual.RequestCount / (float)usual.RequestsPerService.Count;
+            int introCount = Math.Min(usual.GuestCount, Math.Max(1, (int)Math.Round(perService / 2, MidpointRounding.AwayFromZero)));
+
+            var requests = Enumerable.Range(0, usual.GuestCount).Select(i => usual.GetRequests(i).ToList()).ToArray();
+            // Give the new service to the guests with the fewest stops, so no visit gets much longer.
+            var chosen = Enumerable.Range(0, usual.GuestCount)
+                .OrderBy(i => requests[i].Count).ThenBy(_ => random.Next()).Take(introCount);
+            foreach (int guest in chosen) requests[guest].Add(newServiceId);
+            return new ShipOffer(usual.WaveId, usual.GuestIds, requests);
         }
     }
 }

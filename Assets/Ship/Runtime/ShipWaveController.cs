@@ -50,6 +50,11 @@ namespace ParadiseTycoon.Ship
         public event Action<ShipWaveState> StateChanged;
         public ShipOffer CurrentOffer { get; private set; }
         /// <summary>
+        /// The newly bought service this offer introduces at a lower demand (SCRUM-174), or null for an ordinary offer.
+        /// Rejecting keeps the introduction for the next offer; only accepting a ship uses it up.
+        /// </summary>
+        public string IntroducedServiceId { get; private set; }
+        /// <summary>
         /// Number of the wave on offer. It continues from the saved progress and increases only when a wave
         /// actually starts, so rejected offers and restarts never reuse a completed wave ID.
         /// </summary>
@@ -164,8 +169,9 @@ namespace ParadiseTycoon.Ship
                 return;
             }
 
-            CurrentOffer = new ShipOffer(saved.waveId, saved.passengers.Select(guest => guest.guestId).ToArray(),
-                saved.passengers.Select(guest => guest.serviceIds).ToArray());
+            // The exact accepted ship comes back: same wave ID, the same guests and each guest's original requests.
+            CurrentOffer = ShipOffer.FromPassengers(saved.waveId, saved.passengers);
+            IntroducedServiceId = null;
             WaveNumber = saved.waveNumber;
             panel.Hide();
 
@@ -234,9 +240,12 @@ namespace ParadiseTycoon.Ship
             ship.Depart(NextOffer);
         }
 
+        // An offer already on screen is replaced, so the player sees the new service before accepting (SCRUM-173).
+        // The panel marks it as new; the HUD keeps the purchase message. During results or while the ship leaves,
+        // the next offer is created afterwards and includes it anyway.
         void RefreshOfferAfterPoolPurchase()
         {
-            if (State == ShipWaveState.Offered) NextOffer();
+            if (State is ShipWaveState.Offered or ShipWaveState.WaitingForServices) NextOffer();
         }
 
         void NextOffer()
@@ -248,8 +257,14 @@ namespace ParadiseTycoon.Ship
                 return;
             }
             WaveNumber = FirstUnusedWaveNumber(WaveNumber);
-            string requiredService = SavedProgress?.FirstPoolWavePending == true ? ResortBuilding.PoolId : null;
-            CurrentOffer = generator.Next(AvailableServices(), WaveNumber, requiredService);
+            // The first ship after buying the pool introduces it at about half the usual demand (SCRUM-174).
+            // The shared state keeps this pending until a ship is accepted, so rejecting does not use it up.
+            var services = AvailableServices();
+            IntroducedServiceId = SavedProgress?.FirstPoolWavePending == true && services.Contains(ResortBuilding.PoolId)
+                ? ResortBuilding.PoolId : null;
+            CurrentOffer = IntroducedServiceId != null
+                ? generator.NextIntroduction(services, IntroducedServiceId, WaveNumber)
+                : generator.Next(services, WaveNumber);
             if (CurrentOffer == null)
             {
                 State = ShipWaveState.WaitingForServices;
@@ -258,7 +273,7 @@ namespace ParadiseTycoon.Ship
             else
             {
                 State = ShipWaveState.Offered;
-                panel.Show(CurrentOffer, DisplayName);
+                panel.Show(CurrentOffer, DisplayName, IntroducedServiceId);
             }
             OfferChanged?.Invoke(CurrentOffer);
         }
@@ -276,8 +291,17 @@ namespace ParadiseTycoon.Ship
             return number;
         }
 
-        List<string> AvailableServices() =>
-            buildings.Where(b => b != null && b.CurrentService != null).Select(b => b.BuildingId).ToList();
+        // Guests only ask for services the player owns (SCRUM-172). Ownership comes from the saved progress, not from
+        // the scene, so it is right even before the buildings show their saved levels. A service that is unlocked by
+        // reputation but not bought yet has level 0, so nobody requests it.
+        List<string> AvailableServices()
+        {
+            var progress = SavedProgress;
+            return buildings.Where(b => b != null && (progress != null
+                    ? b.GetLevel(progress.GetBuildingLevel(b.BuildingId, b.InitialLevel)) != null
+                    : b.CurrentService != null))
+                .Select(b => b.BuildingId).ToList();
+        }
 
         string DisplayName(string buildingId) =>
             buildings.FirstOrDefault(b => b != null && b.BuildingId == buildingId)?.DisplayName ?? buildingId;
