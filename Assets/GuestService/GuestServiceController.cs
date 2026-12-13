@@ -48,7 +48,7 @@ namespace ParadiseTycoon.Guests
             [NonSerialized] public int total, completed;
             [NonSerialized] public float queueSeconds;
             [NonSerialized] public int shownCompleted = -1, shownTotal = -1;
-            [NonSerialized] public bool shownWarning;
+            [NonSerialized] public bool shownWarning, catchingUp, shownCatchingUp;
             [NonSerialized] public Vector2[] approach;
         }
 
@@ -76,6 +76,7 @@ namespace ParadiseTycoon.Guests
         [SerializeField] Sprite[] walkFrames;
         [SerializeField] GameObject progressPanel;
         [SerializeField, Min(.1f)] float walkSpeed = 3.2f;
+        [SerializeField, Min(0)] float prototypeDisembarkSeconds = 30;
         [SerializeField, Min(1)] int overloadThreshold = 2;
         [SerializeField, Min(0)] int coinsPerCompletedRequest = 100;
         readonly List<Guest> guests = new();
@@ -90,7 +91,7 @@ namespace ParadiseTycoon.Guests
         public bool IsRunning { get; private set; }
         public string WaveId { get; private set; }
         internal bool ApplicationSuspended { get; set; }
-        // Optional multiplier supplied by shared game state (e.g. manager bonus).
+        // Optional multiplier applied in addition to staffing.
         public Func<string, float> ServiceSpeedMultiplier { get; set; }
 
         void Awake()
@@ -98,10 +99,22 @@ namespace ParadiseTycoon.Guests
             if (upgrades != null) upgrades.GuestService = this;
         }
 
-        internal float ManagerSpeed(string buildingId)
+        internal float ServiceSpeed(string buildingId)
         {
             float speed = ServiceSpeedMultiplier?.Invoke(buildingId) ?? 1;
-            return float.IsFinite(speed) && speed > 0 ? speed : 1;
+            if (!float.IsFinite(speed) || speed <= 0) speed = 1;
+            return upgrades != null && upgrades.GameState?.HasWorker(buildingId) == false ? speed * .33f : speed;
+        }
+
+        internal void WorkerMoved(string from, string to)
+        {
+            if (!IsRunning) return;
+            foreach (var station in stations)
+            {
+                if (station.building.BuildingId == from) station.catchingUp = false;
+                if (station.building.BuildingId == to) station.catchingUp = station.waiting.Count >= overloadThreshold;
+            }
+            Refresh();
         }
 
         internal bool CanBoost(ResortBuilding building)
@@ -132,12 +145,15 @@ namespace ParadiseTycoon.Guests
                 return false;
 
             int departureSlot = 0;
+            int walkers = incoming.Count(g => g.requests.Length > 0);
+            float interval = waveState?.PrototypeUnlocks == true && walkers > 1
+                ? prototypeDisembarkSeconds / (walkers - 1) : .12f;
             foreach (var guest in incoming)
             {
                 if (guest.requests.Length == 0) { guest.returned = true; continue; }
                 guest.sprite = CreateView(guest.id);
                 guest.sprite.enabled = false;
-                guest.departureDelay = departureSlot++ * .12f;
+                guest.departureDelay = departureSlot++ * interval;
                 Send(guest, harbor.position);
             }
             ActivateWave(waveId, incoming);
@@ -182,6 +198,7 @@ namespace ParadiseTycoon.Guests
             {
                 station.total = station.completed = 0;
                 station.queueSeconds = 0;
+                station.catchingUp = false;
             }
             return true;
         }
@@ -232,7 +249,7 @@ namespace ParadiseTycoon.Guests
                 string id = station.building.BuildingId;
                 float boosted = Mathf.Min(seconds, waveState?.GetBoost(id)?.secondsLeft ?? 0);
                 // Only the part of this step before expiry receives the extra speed.
-                float work = (seconds + boosted * (ServiceBoost.Multiplier - 1)) * ManagerSpeed(id) / level.SecondsPerRequest;
+                float work = (seconds + boosted * (ServiceBoost.Multiplier - 1)) * ServiceSpeed(id) / level.SecondsPerRequest;
                 for (int i = station.serving.Count - 1; i >= 0; i--)
                 {
                     var guest = station.serving[i];
@@ -423,14 +440,19 @@ namespace ParadiseTycoon.Guests
                 if (row.gameObject.activeSelf != hasRequests) row.gameObject.SetActive(hasRequests);
                 if (!hasRequests) continue;
                 row.anchoredPosition = new Vector2(0, -34 - 21 * visible++);
-                bool warning = station.waiting.Count >= overloadThreshold;
+                if (station.waiting.Count == 0) station.catchingUp = false;
+                bool warning = !station.catchingUp && station.waiting.Count >= overloadThreshold;
                 if (station.shownTotal == station.total && station.shownCompleted == station.completed &&
-                    station.shownWarning == warning) continue;
+                    station.shownWarning == warning && station.shownCatchingUp == station.catchingUp) continue;
                 station.shownTotal = station.total;
                 station.shownCompleted = station.completed;
                 station.shownWarning = warning;
-                station.label.text = $"{station.completed} / {station.total}" + (warning ? "  |  RAD" : "");
-                station.label.color = warning ? new Color(1,.75f,.32f) : Color.white;
+                station.shownCatchingUp = station.catchingUp;
+                string status = station.catchingUp ? "Dobieha" : warning ? "Preťažené" : "V poriadku";
+                station.label.enableAutoSizing = true;
+                station.label.fontSizeMin = 12;
+                station.label.text = $"{station.completed}/{station.total}  {status}";
+                station.label.color = warning ? new Color(1,.75f,.32f) : station.catchingUp ? new Color(.46f, 1, .82f) : Color.white;
             }
             ((RectTransform)progressPanel.transform).SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, 45 + 21 * visible);
         }

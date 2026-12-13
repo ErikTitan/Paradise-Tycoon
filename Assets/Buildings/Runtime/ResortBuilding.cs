@@ -42,7 +42,9 @@ namespace ParadiseTycoon.Buildings
         public int InitialLevel => initialLevel ?? (visual.gameObject.activeSelf ? 1 : 0);
         public int MaxLevel => levels.Length;
         public int Level { get; private set; }
+        internal Vector3 MarkerPosition => visual.bounds.center + Vector3.up * (visual.bounds.extents.y * .83f);
         internal bool IsPoolSite => BuildingId == PoolId && Level == 0;
+        internal bool IsBungalowSite => BuildingId == BungalowId && Level == 0;
         public BuildingLevel CurrentService => GetLevel(Level);
         public SortingGroup SortingGroup { get; private set; }
 

@@ -48,6 +48,30 @@ namespace ParadiseTycoon.GameState.Editor
         }
 
         [Test]
+        public void PrototypeBungalowRequiresSixWavesAndFullPrice()
+        {
+            var state = new ResortGameState(directory, buildings, 899, new ResortEconomySettings(),
+                prototypeUnlocks: true);
+            for (int wave = 1; wave <= 6; wave++)
+            {
+                Assert.That(state.BungalowUnlocked, Is.False);
+                Assert.That(state.TryBeginWave("test-" + wave), Is.True);
+                Assert.That(state.TryCompleteWave("test-" + wave, 0), Is.True);
+                Assert.That(state.PoolUnlocked, Is.EqualTo(wave >= 3));
+            }
+            Assert.That(state.BungalowUnlocked, Is.True);
+            Assert.That(state.TryPurchaseBungalow(), Is.False);
+            Assert.That(state.Coins, Is.EqualTo(899));
+            Assert.That(state.HasWorker("bungalow"), Is.False);
+            Assert.That(state.TryBeginWave("funds"), Is.True);
+            Assert.That(state.TryCompleteWave("funds", 1), Is.True);
+            Assert.That(state.TryPurchaseBungalow(), Is.True);
+            Assert.That(state.Coins, Is.Zero);
+            Assert.That(state.HasWorker("bungalow"), Is.True);
+            Assert.That(state.HasWorker("beach_bar"), Is.False);
+        }
+
+        [Test]
         public void MainLayoutPurchaseRewardReloadAndNewGame()
         {
             var state = Open();

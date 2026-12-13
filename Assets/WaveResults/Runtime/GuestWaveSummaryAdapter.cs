@@ -7,7 +7,7 @@ namespace ParadiseTycoon.WaveResults
     public static class GuestWaveSummaryAdapter
     {
         public static WaveSummary Create(string waveId, IReadOnlyList<GuestRequestResult> requests,
-            Func<string, string> serviceName = null)
+            Func<string, string> serviceName = null, Func<string, float> queueSeconds = null)
         {
             if (requests == null) throw new ArgumentNullException(nameof(requests));
             var groups = new SortedDictionary<string, List<GuestRequestResult>>(StringComparer.Ordinal);
@@ -41,7 +41,7 @@ namespace ParadiseTycoon.WaveResults
                 string name = serviceName?.Invoke(entry.Key);
                 services.Add(new ServiceWaveStats(entry.Key,
                     string.IsNullOrWhiteSpace(name) ? entry.Key : name,
-                    entry.Value.Count, entry.Value.Count, wait));
+                    entry.Value.Count, entry.Value.Count, wait, Math.Min(wait, queueSeconds?.Invoke(entry.Key) ?? 0)));
             }
             return new WaveSummary(waveId, services);
         }

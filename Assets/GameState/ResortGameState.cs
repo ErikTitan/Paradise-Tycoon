@@ -41,6 +41,8 @@ namespace ParadiseTycoon.GameState
             public int reputation;
             public bool firstPoolWavePending;
             public bool firstBungalowWavePending;
+            // Exactly one built service is vacant. New services therefore start staffed.
+            public string vacantService;
             public SavedBuilding[] buildings;
             public string[] completedWaveIds;
             public ActiveWaveSave activeWave;
@@ -68,6 +70,11 @@ namespace ParadiseTycoon.GameState
         public int PoolReputationThreshold { get; }
         public int PoolReputationMissing => Math.Max(0, PoolReputationThreshold - Reputation);
         public int PoolPurchaseCost { get; }
+        public int BungalowPurchaseCost { get; }
+        public bool PrototypeUnlocks { get; }
+        public const int PoolWave = 3, BungalowWave = 6;
+        public bool PoolUnlocked => PrototypeUnlocks ? CompletedWaves >= PoolWave : PoolReputationMissing == 0;
+        public bool BungalowUnlocked => CompletedWaves >= BungalowWave;
         public int CompletedWaves => current.completedWaveIds.Length;
         public string ActiveWaveId { get; private set; }
         internal ActiveWaveSave? SavedWave => current.activeWave.waveNumber > 0 ? current.activeWave : null;
@@ -92,8 +99,10 @@ namespace ParadiseTycoon.GameState
         }
 
         public ResortGameState(string directory, ResortBuilding[] buildings, int startingCoins,
-            ResortEconomySettings settings, ResortProgressionSettings progression = null)
+            ResortEconomySettings settings, ResortProgressionSettings progression = null, bool prototypeUnlocks = false)
         {
+            PrototypeUnlocks = prototypeUnlocks;
+            BungalowPurchaseCost = progression != null ? Math.Max(1, progression.bungalowPrice) : 900;
             path = Path.Combine(directory, SaveFileName);
             baseBuildingValue = Math.Max(0, settings.baseValuePerBuilding);
             PoolReputationThreshold = settings.poolReputationThreshold > 0
@@ -120,6 +129,7 @@ namespace ParadiseTycoon.GameState
                 }),
                 completedWaveIds = Array.Empty<string>()
             };
+            EnsureVacancy(initial);
             current = initial;
 
             try
@@ -147,6 +157,7 @@ namespace ParadiseTycoon.GameState
                     saved.activeWave = default;
                 }
                 Validate(saved);
+                EnsureVacancy(saved);
                 current = saved;
                 if (legacy) TrySaveBetweenWaves();
             }
@@ -155,6 +166,30 @@ namespace ParadiseTycoon.GameState
                 unreadableSave = true;
                 ReportError(error);
             }
+        }
+
+        static void EnsureVacancy(Snapshot snapshot)
+        {
+            if (Array.Exists(snapshot.buildings, b => b.level > 0 && b.id == snapshot.vacantService)) return;
+            snapshot.vacantService = Array.Exists(snapshot.buildings, b => b.level > 0 && b.id == "beach_bar")
+                ? "beach_bar" : Array.Find(snapshot.buildings, b => b.level > 0).id;
+        }
+
+        public bool HasWorker(string id) => id != current.vacantService && GetBuildingLevel(id, 0) > 0;
+
+        internal bool TryMoveWorker(string from, string to, GuestProgress[] progress, ServiceQueueTime[] queueTimes)
+        {
+            if (!HasWorker(from) || to != current.vacantService || GetBuildingLevel(to, 0) == 0) return false;
+            var next = current.Copy();
+            next.vacantService = from;
+            if (SavedWave.HasValue && ActiveWaveId != null)
+            {
+                if (progress == null || progress.Length != next.activeWave.passengers.Length) return false;
+                next.activeWave.arrivalProgress = 1;
+                next.activeWave.guests = progress;
+                next.activeWave.queueTimes = queueTimes;
+            }
+            return Commit(next);
         }
 
         void Validate(Snapshot saved)
@@ -227,7 +262,11 @@ namespace ParadiseTycoon.GameState
         }
 
         public bool TryPurchasePool() =>
-            TryPurchaseBuilding(ResortBuilding.PoolId, PoolPurchaseCost, PoolReputationThreshold);
+            PoolUnlocked && TryPurchaseBuilding(ResortBuilding.PoolId, PoolPurchaseCost,
+                PrototypeUnlocks ? 0 : PoolReputationThreshold);
+
+        public bool TryPurchaseBungalow() =>
+            BungalowUnlocked && TryPurchaseBuilding(ResortBuilding.BungalowId, BungalowPurchaseCost, 0);
 
         bool PurchaseLevel(string buildingId, int expectedLevel, int cost)
         {
@@ -239,6 +278,8 @@ namespace ParadiseTycoon.GameState
         /// <summary>Persists ownership and the debit using the purchase price and threshold from the economy rules.</summary>
         public bool TryPurchaseBuilding(string buildingId, int cost, int requiredReputation)
         {
+            if (PrototypeUnlocks && buildingId == ResortBuilding.BungalowId && (!BungalowUnlocked || cost != BungalowPurchaseCost)) return false;
+            if (PrototypeUnlocks && buildingId == ResortBuilding.PoolId && (!PoolUnlocked || cost != PoolPurchaseCost)) return false;
             if (IsWaveActive || cost <= 0 || Coins < cost || requiredReputation < 0 || Reputation < requiredReputation ||
                 string.IsNullOrEmpty(buildingId) || !catalog.TryGetValue(buildingId, out var building) ||
                 building.MaxLevel == 0) return false;
@@ -253,6 +294,7 @@ namespace ParadiseTycoon.GameState
             next.coins -= cost;
             next.buildings = (SavedBuilding[])current.buildings.Clone();
             next.buildings[index].level++;
+            EnsureVacancy(next);
             if (next.buildings[index].level == 1)
             {
                 if (next.buildings[index].id == ResortBuilding.PoolId) next.firstPoolWavePending = true;
