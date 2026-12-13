@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using ParadiseTycoon.GameState;
+using ParadiseTycoon.Guests;
 using ParadiseTycoon.Hud;
 using ParadiseTycoon.Scrum104;
 using UnityEngine;
@@ -30,6 +31,9 @@ namespace ParadiseTycoon.Buildings
         string feedback = "";
 
         internal event Action PoolPurchased;
+        internal GuestServiceController GuestService { get; set; }
+        int displayedSeconds;
+        bool serviceRunning;
 
         // The same instance is used by purchases, the HUD, and the guest/ship systems.
         public ResortGameState GameState
@@ -53,7 +57,7 @@ namespace ParadiseTycoon.Buildings
 
         void Start()
         {
-            panel.Bind(ConfirmOrPurchase, Close);
+            panel.Bind(ConfirmOrPurchase, Boost, Close);
             panel.gameObject.SetActive(false);
             hud.BuildRequested += ShowPoolSite;
             hud.UpgradeRequested += ShowFromHud;
@@ -89,9 +93,13 @@ namespace ParadiseTycoon.Buildings
 
         void Update()
         {
-            if (panel.gameObject.activeSelf || IsPaused())
+            bool paused = IsPaused();
+            if (panel.gameObject.activeSelf || paused)
             {
                 worldPress = null;
+                if (!paused && selected != null && state.IsWaveActive &&
+                    (serviceRunning != CanBoostSelected() || displayedSeconds != RemainingSeconds()))
+                    ShowSelection();
                 return;
             }
 
@@ -170,13 +178,40 @@ namespace ParadiseTycoon.Buildings
             else hud.SetStatus("Nie je dostupné stavenisko na nákup.");
         }
 
-        void Open(ResortBuilding building)
+        internal ResortBuilding FindBuilding(string id) => Array.Find(buildings, building => building.BuildingId == id);
+
+        internal void Open(ResortBuilding building)
         {
             worldPress = null;
             selected = building;
             confirming = false;
             feedback = "";
-            panel.Show(selected, state, false, feedback);
+            ShowSelection();
+        }
+
+        bool CanBoostSelected() => GuestService != null && GuestService.CanBoost(selected);
+
+        int RemainingSeconds() =>
+            Mathf.CeilToInt(GameState?.GetBoost(selected.BuildingId)?.secondsLeft ?? 0);
+
+        void ShowSelection()
+        {
+            serviceRunning = CanBoostSelected();
+            displayedSeconds = RemainingSeconds();
+            float managerSpeed = GuestService != null ? GuestService.ManagerSpeed(selected.BuildingId) : 1;
+            panel.Show(selected, state, confirming, feedback, managerSpeed, serviceRunning);
+        }
+
+        void Boost()
+        {
+            if (selected == null || IsPaused() || !CanBoostSelected()) return;
+            PauseMenuController.Instance?.PlayClick();
+            feedback = "";
+            if (!GuestService.TryBoost(selected))
+            {
+                feedback = "Zrýchlenie sa nepodarilo. Skús znova.";
+                ShowSelection();
+            }
         }
 
         void Close()
@@ -202,7 +237,8 @@ namespace ParadiseTycoon.Buildings
             ApplyBuildingLevels();
             if (selected == null || !panel.gameObject.activeSelf) return;
             if (selected.Level != quotedLevel || state.IsWaveActive) confirming = false;
-            panel.Show(selected, state, confirming, feedback);
+            if (state.IsWaveActive || serviceRunning) feedback = "";
+            ShowSelection();
         }
 
         void ConfirmOrPurchase()

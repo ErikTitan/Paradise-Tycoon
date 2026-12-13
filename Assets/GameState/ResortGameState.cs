@@ -185,6 +185,14 @@ namespace ParadiseTycoon.GameState
                 (wave.guests.Length != wave.passengers.Length || wave.arrivalProgress != 1)) return false;
 
             var ids = new HashSet<string>(StringComparer.Ordinal);
+            if (wave.boosts != null)
+            {
+                foreach (var boost in wave.boosts)
+                    if (string.IsNullOrEmpty(boost.buildingId) || !catalog.ContainsKey(boost.buildingId) ||
+                        !ids.Add(boost.buildingId) || !float.IsFinite(boost.secondsLeft) ||
+                        boost.secondsLeft < 0 || boost.secondsLeft > ServiceBoost.Duration) return false;
+                ids.Clear();
+            }
             foreach (var passenger in wave.passengers)
             {
                 if (passenger == null || string.IsNullOrWhiteSpace(passenger.guestId) || !ids.Add(passenger.guestId) ||
@@ -268,6 +276,40 @@ namespace ParadiseTycoon.GameState
             Array.Resize(ref next.completedWaveIds, CompletedWaves + 1);
             next.completedWaveIds[CompletedWaves] = waveId;
             return Commit(next, finishWave: true);
+        }
+
+        internal ServiceBoost? GetBoost(string buildingId)
+        {
+            if (current.activeWave.boosts != null)
+                foreach (var boost in current.activeWave.boosts)
+                    if (boost.buildingId == buildingId) return boost;
+            return null;
+        }
+
+        internal bool TryBoost(string waveId, string buildingId, GuestProgress[] guests)
+        {
+            if (waveId == null || waveId != ActiveWaveId || current.activeWave.waveId != waveId ||
+                Energy < ServiceBoost.Cost || GetBuildingLevel(buildingId, 0) <= 0 ||
+                GetBoost(buildingId).HasValue || guests == null || guests.Length == 0) return false;
+
+            // Checkpoint the debit, effect and current guest positions together, even on an abrupt exit.
+            var next = current.Copy();
+            next.energy -= ServiceBoost.Cost;
+            next.activeWave.arrivalProgress = 1;
+            next.activeWave.guests = guests;
+            int count = next.activeWave.boosts?.Length ?? 0;
+            Array.Resize(ref next.activeWave.boosts, count + 1);
+            next.activeWave.boosts[count] = new ServiceBoost { buildingId = buildingId, secondsLeft = ServiceBoost.Duration };
+            return IsValidActiveWave(next.activeWave, next.completedWaveIds) && Commit(next);
+        }
+
+        internal void AdvanceBoosts(float seconds)
+        {
+            // ShipWaveController saves this clock alongside guest progress on pause/quit.
+            var boosts = current.activeWave.boosts;
+            if (boosts == null) return;
+            for (int i = 0; i < boosts.Length; i++)
+                boosts[i].secondsLeft = Mathf.Max(0, boosts[i].secondsLeft - seconds);
         }
 
         internal bool TrySaveActiveWave(ActiveWaveSave wave)

@@ -76,7 +76,7 @@ namespace ParadiseTycoon.WaveResults
             rules.Validate();
             ship = roots.SelectMany(root => root.GetComponentsInChildren<ShipWaveController>(true)).FirstOrDefault();
             results = gameObject.AddComponent<WaveResultsController>();
-            results.Bind(guests, new SettledRewardStore(state), ReturnToIsland, DisplayName, rules, ProgressText);
+            results.Bind(guests, new SettledRewardStore(state), ReturnToIsland, DisplayName, rules, ProgressText, upgrades);
             rewardCalculator = CalculateReward;
             guests.CalculateWaveReward = rewardCalculator;
             reputationCalculator = (id, requests) => EvaluateOnce(id, requests).Reputation;

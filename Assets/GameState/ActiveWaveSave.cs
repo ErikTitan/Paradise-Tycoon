@@ -13,6 +13,18 @@ namespace ParadiseTycoon.GameState
         public float arrivalProgress;
         // Empty while the ship is still arriving. The order matches the accepted passengers.
         public GuestProgress[] guests;
+        public ServiceBoost[] boosts;
+    }
+
+    [Serializable]
+    internal struct ServiceBoost
+    {
+        public const int Cost = 3;
+        public const int Duration = 15;
+        public const int Multiplier = 2;
+        public string buildingId;
+        // Keep expired entries until settlement. Each service can be boosted once per wave.
+        public float secondsLeft;
     }
 
     [Serializable]

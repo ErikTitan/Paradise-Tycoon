@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using ParadiseTycoon.Buildings;
 using ParadiseTycoon.Guests;
 using UnityEngine;
 
@@ -19,7 +20,7 @@ namespace ParadiseTycoon.WaveResults
 
         public void Bind(GuestServiceController source, IWaveRewardStore rewards,
             Action returnToIsland, Func<string, string> displayName = null, WaveRatingRules ratingRules = null,
-            Func<string> progressionText = null)
+            Func<string> progressionText = null, BuildingUpgradeController upgrades = null)
         {
             if (source == null) throw new ArgumentNullException(nameof(source));
             if (rewards == null) throw new ArgumentNullException(nameof(rewards));
@@ -37,6 +38,7 @@ namespace ParadiseTycoon.WaveResults
                 panel.ReturnRequested += ReturnToIsland;
             }
             panel.ProgressionText = progressionText;
+            panel.Upgrades = upgrades;
             flow = new WaveResultsFlow(rules, rewards, panel, returnToIsland);
             guestService.WaveCompleted += OnWaveCompleted;
         }

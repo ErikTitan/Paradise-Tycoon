@@ -13,6 +13,7 @@ using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.TestTools;
+using UnityEngine.UI;
 
 namespace ParadiseTycoon.WaveResults.Editor
 {
@@ -109,7 +110,27 @@ namespace ParadiseTycoon.WaveResults.Editor
                 Assert.That(results.Current.Satisfaction, Is.LessThan(1));
                 Assert.That(results.Current.ServicesByImpact[0].Stats.ServiceId, Is.EqualTo("hotel"));
                 Assert.That(results.Current.ServicesByImpact[0].AverageWaitSeconds, Is.GreaterThan(settings.rating.FullSatisfactionWaitSeconds));
+                var panel = UnityEngine.Object.FindObjectsByType<WaveResultsPanel>().Single(p => p.IsVisible);
+                var suggestion = panel.GetComponentsInChildren<Text>().Single(t => t.name == "UpgradeSuggestion");
+                var detail = panel.GetComponentsInChildren<Button>().Single(b => b.name == "UpgradeDetails");
+                var hotel = buildings.Single(b => b.BuildingId == "hotel");
+                var next = hotel.GetLevel(hotel.Level + 1);
+                Assert.That(suggestion.text, Does.Contain(hotel.DisplayName).And.Contain(next.Cost.ToString()));
+                Assert.That(suggestion.text, Does.Contain($"z {hotel.CurrentService.Capacity} na {next.Capacity}"));
+                var perfect = new WaveSummary("perfect", new[] { new ServiceWaveStats("hotel", "Hotel", 1, 1, 0) });
+                panel.Show(WaveRatingCalculator.Evaluate(perfect, settings.rating));
+                Assert.That(detail.gameObject.activeSelf, Is.False);
+                Assert.That(suggestion.gameObject.activeSelf, Is.False);
+                panel.Show(results.Current);
+                int balance = state.Coins;
+                detail.onClick.Invoke();
+                Assert.That(results.Current, Is.Null);
+                var purchase = scene.GetRootGameObjects().SelectMany(root => root.GetComponentsInChildren<BuildingUpgradePanel>()).Single();
+                Assert.That(purchase.GetComponentsInChildren<TMPro.TMP_Text>().Single(t => t.name == "Title").text,
+                    Is.EqualTo(hotel.DisplayName));
+                detail.onClick.Invoke();
                 results.ReturnToIsland();
+                Assert.That(state.Coins, Is.EqualTo(balance));
                 Assert.That(state.CompletedWaves, Is.EqualTo(3));
             }
             finally
