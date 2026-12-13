@@ -8,5 +8,6 @@ namespace ParadiseTycoon.GameState
         [Min(0)] public int startingCoins = 200;
         [Min(1)] public int poolReputationRequired = 30;
         [Min(1)] public int poolPrice = 600;
+        [Min(0)] public float managerSpeedBonus = .2f;
     }
 }

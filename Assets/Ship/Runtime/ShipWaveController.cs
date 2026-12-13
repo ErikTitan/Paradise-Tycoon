@@ -310,7 +310,7 @@ namespace ParadiseTycoon.Ship
         }
 
         string DisplayName(string buildingId) =>
-            buildings.FirstOrDefault(b => b != null && b.BuildingId == buildingId)?.DisplayName ?? buildingId;
+            buildings.FirstOrDefault(b => b != null && b.BuildingId == buildingId)?.ServiceName ?? buildingId;
 
         void Status(string message)
         {
