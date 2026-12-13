@@ -90,7 +90,7 @@ namespace ParadiseTycoon.Guests
         public bool IsRunning { get; private set; }
         public string WaveId { get; private set; }
         internal bool ApplicationSuspended { get; set; }
-        // Optional multiplier supplied by shared game state (e.g. manager bonus).
+        // Optional service-specific modifier applied on top of the central manager.
         public Func<string, float> ServiceSpeedMultiplier { get; set; }
 
         void Awake()
@@ -100,8 +100,11 @@ namespace ParadiseTycoon.Guests
 
         internal float ManagerSpeed(string buildingId)
         {
-            float speed = ServiceSpeedMultiplier?.Invoke(buildingId) ?? 1;
-            return float.IsFinite(speed) && speed > 0 ? speed : 1;
+            var state = waveState ?? upgrades?.GameState;
+            float manager = state?.ManagerSpeedMultiplier ?? 1f;
+            float modifier = ServiceSpeedMultiplier?.Invoke(buildingId) ?? 1f;
+            float speed = manager * modifier;
+            return float.IsFinite(speed) && speed > 0 ? speed : manager;
         }
 
         internal bool CanBoost(ResortBuilding building)

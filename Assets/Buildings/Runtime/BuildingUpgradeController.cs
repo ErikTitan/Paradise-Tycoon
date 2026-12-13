@@ -198,7 +198,8 @@ namespace ParadiseTycoon.Buildings
         {
             serviceRunning = CanBoostSelected();
             displayedSeconds = RemainingSeconds();
-            float managerSpeed = GuestService != null ? GuestService.ManagerSpeed(selected.BuildingId) : 1;
+            float managerSpeed = GuestService != null ? GuestService.ManagerSpeed(selected.BuildingId)
+                : GameState?.ManagerSpeedMultiplier ?? 1f;
             panel.Show(selected, state, confirming, feedback, managerSpeed, serviceRunning);
         }
 
