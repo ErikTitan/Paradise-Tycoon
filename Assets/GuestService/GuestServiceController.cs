@@ -101,9 +101,11 @@ namespace ParadiseTycoon.Guests
 
         internal float ServiceSpeed(string buildingId)
         {
-            float speed = ServiceSpeedMultiplier?.Invoke(buildingId) ?? 1;
-            if (!float.IsFinite(speed) || speed <= 0) speed = 1;
-            return upgrades != null && upgrades.GameState?.HasWorker(buildingId) == false ? speed * .33f : speed;
+            var state = waveState ?? upgrades?.GameState;
+            float baseSpeed = state?.StaffedServiceSpeed(buildingId) ?? 1f;
+            float modifier = ServiceSpeedMultiplier?.Invoke(buildingId) ?? 1f;
+            float speed = baseSpeed * modifier;
+            return float.IsFinite(speed) && speed > 0 ? speed : baseSpeed;
         }
 
         internal void WorkerMoved(string from, string to)

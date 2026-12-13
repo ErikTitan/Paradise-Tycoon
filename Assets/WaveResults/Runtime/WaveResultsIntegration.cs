@@ -70,7 +70,7 @@ namespace ParadiseTycoon.WaveResults
             names = roots.SelectMany(root => root.GetComponentsInChildren<ResortBuilding>(true))
                 .Where(building => building != null && !string.IsNullOrEmpty(building.BuildingId))
                 .GroupBy(building => building.BuildingId, StringComparer.Ordinal)
-                .ToDictionary(group => group.Key, group => group.First().DisplayName, StringComparer.Ordinal);
+                .ToDictionary(group => group.Key, group => group.First().ServiceName, StringComparer.Ordinal);
             settings = Resources.Load<WaveResultsSettings>("WaveResultsSettings");
             rules = settings != null ? settings.rating : new WaveRatingRules();
             rules.Validate();

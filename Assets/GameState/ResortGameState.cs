@@ -39,6 +39,7 @@ namespace ParadiseTycoon.GameState
         {
             public int version, coins = -1, energy = -1, maxEnergy = -1, gems = -1;
             public int reputation;
+            public float managerSpeedBonus = -1;
             public bool firstPoolWavePending;
             public bool firstBungalowWavePending;
             // Exactly one built service is vacant. New services therefore start staffed.
@@ -65,6 +66,7 @@ namespace ParadiseTycoon.GameState
         public int MaxEnergy => current.maxEnergy;
         public int Gems => current.gems;
         public int Reputation => current.reputation;
+        public float ManagerSpeedMultiplier => 1f + current.managerSpeedBonus;
         public bool FirstPoolWavePending => current.firstPoolWavePending;
         public bool FirstBungalowWavePending => current.firstBungalowWavePending;
         public int PoolReputationThreshold { get; }
@@ -115,6 +117,7 @@ namespace ParadiseTycoon.GameState
                 PoolPurchaseCost = Math.Max(1, progression.poolPrice);
             }
             int maximumEnergy = Math.Max(1, settings.maxEnergy);
+            float managerBonus = progression != null ? progression.managerSpeedBonus : 0f;
             initial = new Snapshot
             {
                 version = CurrentVersion,
@@ -122,6 +125,7 @@ namespace ParadiseTycoon.GameState
                 energy = Mathf.Clamp(settings.startingEnergy, 0, maximumEnergy),
                 maxEnergy = maximumEnergy,
                 gems = Math.Max(0, settings.startingGems),
+                managerSpeedBonus = float.IsFinite(managerBonus) ? Math.Max(0, managerBonus) : 0f,
                 buildings = Array.ConvertAll(buildings, building =>
                 {
                     catalog.Add(building.BuildingId, building);
@@ -156,6 +160,8 @@ namespace ParadiseTycoon.GameState
                     saved.version = CurrentVersion;
                     saved.activeWave = default;
                 }
+                // Saves created before the manager use the starting bonus for this resort.
+                if (saved.managerSpeedBonus == -1) saved.managerSpeedBonus = initial.managerSpeedBonus;
                 Validate(saved);
                 EnsureVacancy(saved);
                 current = saved;
@@ -177,6 +183,8 @@ namespace ParadiseTycoon.GameState
 
         public bool HasWorker(string id) => id != current.vacantService && GetBuildingLevel(id, 0) > 0;
 
+        internal float StaffedServiceSpeed(string id) => ManagerSpeedMultiplier * (HasWorker(id) ? 1f : .33f);
+
         internal bool TryMoveWorker(string from, string to, GuestProgress[] progress, ServiceQueueTime[] queueTimes)
         {
             if (!HasWorker(from) || to != current.vacantService || GetBuildingLevel(to, 0) == 0) return false;
@@ -195,6 +203,7 @@ namespace ParadiseTycoon.GameState
         void Validate(Snapshot saved)
         {
             if (saved.version != CurrentVersion || saved.coins < 0 || saved.gems < 0 || saved.reputation < 0 ||
+                !float.IsFinite(saved.managerSpeedBonus) || saved.managerSpeedBonus < 0 ||
                 saved.energy < 0 || saved.maxEnergy < 1 || saved.energy > saved.maxEnergy ||
                 saved.buildings == null || saved.buildings.Length != catalog.Count || saved.completedWaveIds == null)
                 throw new InvalidDataException("Invalid or unsupported resort save.");

@@ -38,6 +38,7 @@ namespace ParadiseTycoon.Buildings
 
         public string BuildingId => buildingId;
         public string DisplayName => displayName;
+        public string ServiceName => buildingId == "bungalow" ? "Výhľad na oceán" : displayName;
         int? initialLevel;
         public int InitialLevel => initialLevel ?? (visual.gameObject.activeSelf ? 1 : 0);
         public int MaxLevel => levels.Length;

@@ -326,8 +326,8 @@ namespace ParadiseTycoon.Ship
                 .Select(b => b.BuildingId).ToList();
         }
 
-        string DisplayName(string buildingId) => buildingId == ResortBuilding.BungalowId ? "Výhľad na oceán" :
-            buildings.FirstOrDefault(b => b != null && b.BuildingId == buildingId)?.DisplayName ?? buildingId;
+        string DisplayName(string buildingId) =>
+            buildings.FirstOrDefault(b => b != null && b.BuildingId == buildingId)?.ServiceName ?? buildingId;
 
         void Status(string message)
         {

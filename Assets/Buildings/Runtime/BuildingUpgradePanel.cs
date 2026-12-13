@@ -60,8 +60,10 @@ namespace ParadiseTycoon.Buildings
             float speed = serviceSpeed * (effect?.secondsLeft > 0 ? ServiceBoost.Multiplier : 1);
             bool staffed = !built || resort == null || resort.HasWorker(building.BuildingId);
             currentHeading.text = !built ? "STAVENISKO" : !staffed ? "BEZ PRACOVNÍKA    33 %"
-                : serviceSpeed > 1 ? $"PRACOVNÍK    +{((serviceSpeed - 1) * 100).ToString("0.#", Slovak)} %"
                 : "S PRACOVNÍKOM    100 %";
+            float modifier = serviceSpeed / (staffed ? 1f : .33f);
+            if (built && modifier > 1f)
+                currentHeading.text += $"    Bonus +{((modifier - 1) * 100).ToString("0.#", Slovak)} %";
             current.text = built
                 ? $"Úroveň {building.Level}    {Service(currentService, speed)}"
                 : bungalowSite ? "Výhľad na oceán    +1 pracovník"
@@ -80,7 +82,7 @@ namespace ParadiseTycoon.Buildings
                 ? $"Chýbajúca reputácia: {reputationMissing.ToString("N0", Slovak)}"
                 : newService && !unlocked ? $"Dokončené vlny {resort.CompletedWaves} / {(poolSite ? ResortGameState.PoolWave : ResortGameState.BungalowWave)}"
                 : showPurchase
-                ? $"Úroveň {building.Level + 1}    {Service(nextService, newService ? 1 : serviceSpeed)}"
+                ? $"Úroveň {building.Level + 1}    {Service(nextService, newService ? resort.ManagerSpeedMultiplier : serviceSpeed)}"
                 : built ? "Maximálna úroveň" : "Vylepšenia budú dostupné po postavení budovy.";
             price.text = showPurchase
                 ? $"Cena {cost.ToString("N0", Slovak)}"

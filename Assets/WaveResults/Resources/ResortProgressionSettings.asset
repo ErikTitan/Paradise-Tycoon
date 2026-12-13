@@ -15,3 +15,4 @@ MonoBehaviour:
   startingCoins: 200
   poolReputationRequired: 30
   poolPrice: 600
+  managerSpeedBonus: 0.2

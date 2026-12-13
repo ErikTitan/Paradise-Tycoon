@@ -285,7 +285,7 @@ namespace ParadiseTycoon.Buildings
             serviceRunning = CanBoostSelected();
             displayedSeconds = RemainingSeconds();
             float speed = GuestService != null ? GuestService.ServiceSpeed(selected.BuildingId) :
-                GameState?.HasWorker(selected.BuildingId) == false ? .33f : 1;
+                GameState?.StaffedServiceSpeed(selected.BuildingId) ?? 1f;
             panel.Show(selected, state, confirming, feedback, speed, serviceRunning);
         }
 
