@@ -57,6 +57,47 @@ namespace ParadiseTycoon.Ship
         }
     }
 
+    /// <summary>
+    /// One row of the prototype wave table (build document §4.8): requests per service and the number of guests
+    /// who carry them. A service the player has not bought yet is left out of the wave (WR9).
+    /// </summary>
+    [Serializable]
+    public sealed class ScriptedWave
+    {
+        [UnityEngine.Min(1)] public int guests = 1;
+        [UnityEngine.Min(0)] public int hotel, beachBar, restaurant, pool, bungalow;
+
+        public int Demand(string serviceId) => serviceId switch
+        {
+            "hotel" => hotel,
+            "beach_bar" => beachBar,
+            "restaurant" => restaurant,
+            "pool" => pool,
+            "bungalow" => bungalow,
+            _ => 0
+        };
+
+        public int Total => hotel + beachBar + restaurant + pool + bungalow;
+
+        /// <summary>The eight example waves of the prototype: calm start, two unlock debuts, full finale.</summary>
+        public static ScriptedWave[] PrototypeTable() => new[]
+        {
+            Row(12, 8, 8, 6, 0, 0),
+            Row(18, 12, 16, 10, 0, 0),
+            Row(24, 16, 18, 14, 0, 0),
+            Row(26, 16, 18, 14, 8, 0),
+            Row(34, 20, 22, 18, 16, 0),
+            Row(40, 25, 28, 22, 20, 0),
+            Row(42, 25, 28, 22, 20, 10),
+            Row(52, 31, 35, 28, 25, 16)
+        };
+
+        static ScriptedWave Row(int guests, int rooms, int drinks, int food, int relax, int oceanView) => new()
+        {
+            guests = guests, hotel = rooms, beachBar = drinks, restaurant = food, pool = relax, bungalow = oceanView
+        };
+    }
+
     /// <summary>Creates ship offers that only ask for services the resort can currently provide.</summary>
     public sealed class ShipOfferGenerator
     {
@@ -100,6 +141,45 @@ namespace ParadiseTycoon.Ship
                 guestRequests[random.Next(guestCount)][0] = requiredService;
 
             return new ShipOffer(waveId, guestIds, guestRequests);
+        }
+
+        /// <summary>
+        /// A ship from the wave table (SCRUM-195). Only owned services are asked for. A service bought later than the
+        /// table expects still debuts at about half of the other services' volume. Every guest asks for a service at
+        /// most once and guests carry nearly the same number of requests. Returns null when no owned service is in the row.
+        /// </summary>
+        public ShipOffer FromScript(ScriptedWave wave, IReadOnlyCollection<string> availableServiceIds, int waveNumber,
+            string introducedService = null)
+        {
+            var services = availableServiceIds?.Where(id => !string.IsNullOrEmpty(id)).Distinct(StringComparer.Ordinal).ToArray();
+            if (wave == null || services == null || services.Length == 0) return null;
+            var demand = services.ToDictionary(id => id, id => Math.Max(0, wave.Demand(id)), StringComparer.Ordinal);
+            if (introducedService != null && demand.ContainsKey(introducedService))
+            {
+                var others = demand.Where(d => d.Key != introducedService && d.Value > 0).Select(d => d.Value).ToArray();
+                int half = others.Length == 0 ? 1 : Math.Max(1, (int)Math.Round(others.Average() / 2, MidpointRounding.AwayFromZero));
+                demand[introducedService] = demand[introducedService] > 0 ? Math.Min(demand[introducedService], half) : half;
+            }
+            var order = demand.Where(d => d.Value > 0).OrderByDescending(d => d.Value)
+                .ThenBy(d => d.Key, StringComparer.Ordinal).ToArray();
+            int total = order.Sum(d => d.Value);
+            if (total == 0) return null;
+
+            // Fewer services owned than the table expects means proportionally fewer guests.
+            int guestCount = (int)Math.Round(wave.guests * (double)total / Math.Max(1, wave.Total), MidpointRounding.AwayFromZero);
+            guestCount = Math.Min(total, Math.Max(Math.Max(1, guestCount), order[0].Value));
+
+            // Deal the requests round the guests; a service never needs more guests than there are, so nobody gets it twice.
+            var requests = Enumerable.Range(0, guestCount).Select(_ => new List<string>()).ToArray();
+            int slot = random.Next(guestCount);
+            foreach (var service in order)
+                for (int i = 0; i < service.Value; i++) requests[slot++ % guestCount].Add(service.Key);
+
+            string waveId = WaveId(waveNumber);
+            var guestIds = Enumerable.Range(1, guestCount).Select(n => $"{waveId}-guest-{n}").ToArray();
+            var shuffled = requests.OrderBy(_ => random.Next())
+                .Select(r => (IReadOnlyList<string>)r.OrderBy(_ => random.Next()).ToArray()).ToArray();
+            return new ShipOffer(waveId, guestIds, shuffled);
         }
 
         /// <summary>
