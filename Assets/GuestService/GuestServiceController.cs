@@ -89,6 +89,9 @@ namespace ParadiseTycoon.Guests
         double nextSettlementAttempt;
 
         public bool IsRunning { get; private set; }
+        // Guests still waiting on the docked ship have a departure delay left (SCRUM-236).
+        public int GuestsOffShip => guests.Count(guest => guest.returned || guest.departureDelay <= 0);
+        public bool AllGuestsOffShip => IsRunning && GuestsOffShip == guests.Count;
         public string WaveId { get; private set; }
         internal bool ApplicationSuspended { get; set; }
         // Optional multiplier applied in addition to staffing.

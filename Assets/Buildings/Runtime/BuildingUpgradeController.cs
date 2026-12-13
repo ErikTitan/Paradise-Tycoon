@@ -368,7 +368,8 @@ namespace ParadiseTycoon.Buildings
                 if (buyingPool ? resort.TryPurchasePool() : resort.TryPurchaseBungalow())
                 {
                     panel.gameObject.SetActive(false);
-                    hud.SetStatus(buyingPool ? "Bazén je postavený." : "Bungalovy • Výhľad na oceán • +1 pracovník");
+                    hud.SetStatus((buyingPool ? "Bazén je postavený." : "Bungalovy • Výhľad na oceán") +
+                        (resort.WorkerAllocationEnabled ? " • +1 pracovník" : ""));
                     ServicePurchased?.Invoke();
                     return;
                 }
