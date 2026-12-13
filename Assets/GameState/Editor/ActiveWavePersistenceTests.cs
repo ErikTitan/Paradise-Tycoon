@@ -98,12 +98,36 @@ namespace ParadiseTycoon.GameState.Editor
                 yield return null;
                 yield return null;
                 Assert.That(guests.IsRunning, Is.True);
+
+                // Reload while only part of the accepted group has left the ship.
+                guests.SendMessage("Advance", .15f);
+                ships.SendMessage("OnApplicationPause", true);
+                string disembarking = File.ReadAllText(savePath);
+                int VisibleGuests() => scene.GetRootGameObjects()
+                    .SelectMany(root => root.GetComponentsInChildren<SpriteRenderer>(true))
+                    .Count(sprite => sprite.enabled && sprite.transform.parent != null &&
+                        sprite.transform.parent.name.StartsWith("Guest " + waveId, StringComparison.Ordinal));
+                int visible = VisibleGuests();
+                Assert.That(visible, Is.InRange(1, passengers.Count - 1));
+                Time.timeScale = 0;
+                yield return SceneManager.UnloadSceneAsync(scene);
+                yield return EditorSceneManager.LoadSceneAsyncInPlayMode(main, load);
+                yield return null;
+                Assert.That(VisibleGuests(), Is.EqualTo(visible));
+                ships.SendMessage("OnApplicationQuit");
+                Assert.That(File.ReadAllText(savePath), Is.EqualTo(disembarking),
+                    "Remaining departure delays, passengers and routes must survive a paused reload.");
+                Time.timeScale = 1;
                 bool HasWaitingGuest() => guests.CaptureRequests()
                     .Any(r => r.State == GuestRequestState.Waiting && r.WaitSeconds > 0);
                 for (int step = 0; step < 300 && !HasWaitingGuest(); step++)
                     guests.SendMessage("Advance", .25f);
                 Assert.That(HasWaitingGuest(), Is.True);
                 Assert.That(guests.CaptureRequests().Any(r => r.State == GuestRequestState.InService), Is.True);
+                float queued = guests.GetQueueSeconds("hotel");
+                Assert.That(queued, Is.GreaterThan(0));
+                guests.SendMessage("Advance", .25f);
+                Assert.That(guests.GetQueueSeconds("hotel"), Is.EqualTo(queued + .25f).Within(.0001f));
 
                 upgrades.SendMessage("Open", hotel);
                 Assert.That(Label("CurrentHeading"), Does.Contain("+25 %"));
@@ -129,7 +153,9 @@ namespace ParadiseTycoon.GameState.Editor
 
                 ships.SendMessage("OnApplicationPause", true);
                 string pausedSave = File.ReadAllText(savePath);
+                float pausedQueue = guests.GetQueueSeconds("hotel");
                 guests.SendMessage("Advance", 60f);
+                Assert.That(guests.GetQueueSeconds("hotel"), Is.EqualTo(pausedQueue));
                 ships.SendMessage("OnApplicationQuit");
                 Assert.That(File.ReadAllText(savePath), Is.EqualTo(pausedSave));
 
@@ -144,6 +170,8 @@ namespace ParadiseTycoon.GameState.Editor
                 Assert.That(state.ActiveWaveId, Is.EqualTo(waveId));
                 Assert.That(guests.CaptureRequests().Count, Is.EqualTo(14));
                 Assert.That(HasWaitingGuest(), Is.True);
+                Assert.That(guests.GetQueueSeconds("hotel"), Is.EqualTo(pausedQueue).Within(.0001f));
+                Assert.That(guests.GetQueueSeconds("restaurant"), Is.Zero);
                 ships.SendMessage("OnApplicationQuit");
                 // Identical progress includes each position, the queue order, wait times and unfinished service.
                 Assert.That(File.ReadAllText(savePath), Is.EqualTo(pausedSave));
