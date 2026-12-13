@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using ParadiseTycoon.Guests;
 
 namespace ParadiseTycoon.WaveResults
@@ -41,7 +42,8 @@ namespace ParadiseTycoon.WaveResults
                 string name = serviceName?.Invoke(entry.Key);
                 services.Add(new ServiceWaveStats(entry.Key,
                     string.IsNullOrWhiteSpace(name) ? entry.Key : name,
-                    entry.Value.Count, entry.Value.Count, wait, Math.Min(wait, queueSeconds?.Invoke(entry.Key) ?? 0)));
+                    entry.Value.Count, entry.Value.Count, wait, Math.Min(wait, queueSeconds?.Invoke(entry.Key) ?? 0),
+                    entry.Value.Select(request => (double)request.WaitSeconds)));
             }
             return new WaveSummary(waveId, services);
         }

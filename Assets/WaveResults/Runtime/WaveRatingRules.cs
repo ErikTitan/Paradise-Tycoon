@@ -3,42 +3,73 @@ using System.Collections.Generic;
 
 namespace ParadiseTycoon.WaveResults
 {
+    /// <summary>
+    /// Wave rating from the build document (§4.4, §4.8). Every request is rated by its own waiting time, from joining
+    /// the queue until it is seated; service time does not count. Default tuning can be changed in the
+    /// WaveResultsSettings asset.
+    /// </summary>
     [Serializable]
     public sealed class WaveRatingRules
     {
-        // Default tuning can be changed in the WaveResultsSettings asset.
-        public double FullSatisfactionWaitSeconds = 5;
-        public double ZeroSatisfactionWaitSeconds = 60;
-        public double[] StarThresholds = { .2, .4, .6, .8 };
-        public int CoinsPerCompletedRequest = 5;
-        public double[] StarRewardMultipliers = { .5, .75, 1, 1.25, 1.5 };
+        // Waiting up to the grace period keeps full satisfaction; it then falls linearly to the unit floor.
+        public double PatienceGraceSeconds = 10;
+        public double PatienceFloorAfterSeconds = 30;
+        // A request never counts for less than the unit floor; a wave never rates below the wave floor (1★).
+        public double UnitFloor = .25;
+        public double WaveFloor = .40;
+        // Minimum satisfaction for 2★, 3★, 4★ and 5★. Perfect means every request was seated within the grace period.
+        public double[] StarThresholds = { .55, .70, .80, .90 };
+        public int CoinsPerUnit = 16;
+        // 1★, 2★, 3★, 4★, 5★ and Perfect.
+        public double[] RewardMultipliers = { .4, .6, .8, 1, 1.2, 1.3 };
+        // Ocean View is a premium need with a low volume and a higher weight.
+        public string OceanViewServiceId = "bungalow";
+        public double OceanViewWeight = 1.5;
         public int[] ReputationPerStar = { 0, 1, 2, 3, 5 };
 
         public void Validate()
         {
             CalculateReputation(1, 0);
-            if (!Finite(FullSatisfactionWaitSeconds) || FullSatisfactionWaitSeconds < 0
-                || !Finite(ZeroSatisfactionWaitSeconds) || ZeroSatisfactionWaitSeconds <= FullSatisfactionWaitSeconds)
-                throw new ArgumentException("Wait thresholds must be finite, nonnegative and increasing.");
+            if (!Finite(PatienceGraceSeconds) || PatienceGraceSeconds < 0
+                || !Finite(PatienceFloorAfterSeconds) || PatienceFloorAfterSeconds <= PatienceGraceSeconds)
+                throw new ArgumentException("Patience thresholds must be finite, nonnegative and increasing.");
             if (StarThresholds == null || StarThresholds.Length != 4)
-                throw new ArgumentException("Four star thresholds are required.");
-            double previous = 0;
+                throw new ArgumentException("Four star thresholds (2★ to 5★) are required.");
+            double previous = WaveFloor;
             foreach (double value in StarThresholds)
             {
                 if (!Finite(value) || value <= previous || value > 1)
-                    throw new ArgumentException("Star thresholds must increase within (0, 1].");
+                    throw new ArgumentException("Star thresholds must increase above the wave floor within (0, 1].");
                 previous = value;
             }
-            if (CoinsPerCompletedRequest < 0 || StarRewardMultipliers == null || StarRewardMultipliers.Length != 5)
-                throw new ArgumentException("A nonnegative coin rate and five multipliers are required.");
+            // WR1: otherwise a wave in which the player does nothing still earns a decent rating.
+            if (!Finite(UnitFloor) || !Finite(WaveFloor) || UnitFloor < 0 || UnitFloor >= WaveFloor ||
+                WaveFloor >= StarThresholds[1])
+                throw new ArgumentException("The floors must satisfy unit floor < wave floor < 3★ threshold.");
+            if (!Finite(OceanViewWeight) || OceanViewWeight <= 0)
+                throw new ArgumentException("The Ocean View weight must be positive.");
+            if (CoinsPerUnit < 0 || RewardMultipliers == null || RewardMultipliers.Length != 6)
+                throw new ArgumentException("A nonnegative coin rate and six multipliers (1★ to Perfect) are required.");
             previous = 0;
-            foreach (double value in StarRewardMultipliers)
+            foreach (double value in RewardMultipliers)
             {
                 if (!Finite(value) || value < previous)
                     throw new ArgumentException("Reward multipliers must be finite, nonnegative and nondecreasing.");
                 previous = value;
             }
         }
+
+        /// <summary>Contribution of one request, from its waiting time before it was seated.</summary>
+        public double UnitSatisfaction(double waitSeconds)
+        {
+            if (waitSeconds <= PatienceGraceSeconds) return 1;
+            if (waitSeconds >= PatienceFloorAfterSeconds) return UnitFloor;
+            double progress = (waitSeconds - PatienceGraceSeconds) / (PatienceFloorAfterSeconds - PatienceGraceSeconds);
+            return 1 - (1 - UnitFloor) * progress;
+        }
+
+        public double Weight(string serviceId) =>
+            StringComparer.Ordinal.Equals(serviceId, OceanViewServiceId) ? OceanViewWeight : 1;
 
         public int CalculateReputation(int stars, int completed)
         {
@@ -66,34 +97,45 @@ namespace ParadiseTycoon.WaveResults
             if (rules == null) throw new ArgumentNullException(nameof(rules));
             rules.Validate();
             int requested = 0, completed = 0;
-            double satisfactionPoints = 0;
+            double weightedPoints = 0, totalWeight = 0;
+            bool perfect = true;
             var services = new List<ServiceRating>();
             foreach (var stats in summary.Services)
             {
                 requested = checked(requested + stats.RequestedCount);
                 completed = checked(completed + stats.CompletedCount);
-                double averageWait = stats.CompletedCount == 0 ? 0 :
-                    stats.CompletedRequestWaitSeconds / stats.CompletedCount;
-                double waitScore = Math.Max(0, Math.Min(1,
-                    (rules.ZeroSatisfactionWaitSeconds - averageWait) /
-                    (rules.ZeroSatisfactionWaitSeconds - rules.FullSatisfactionWaitSeconds)));
-                double points = stats.CompletedCount * waitScore;
-                satisfactionPoints += points;
-                double serviceScore = stats.RequestedCount == 0 ? 0 : points / stats.RequestedCount;
-                if (stats.RequestedCount > 0) services.Add(new ServiceRating(stats, serviceScore));
+                double points = 0;
+                foreach (double wait in stats.RequestWaitSeconds)
+                {
+                    points += rules.UnitSatisfaction(wait);
+                    perfect &= wait <= rules.PatienceGraceSeconds;
+                }
+                // A request that was never served counts at the unit floor (WR4); in a real wave every queue drains.
+                int unserved = stats.RequestedCount - stats.CompletedCount;
+                points += unserved * rules.UnitFloor;
+                perfect &= unserved == 0;
+                double weight = rules.Weight(stats.ServiceId);
+                weightedPoints += points * weight;
+                totalWeight += stats.RequestedCount * weight;
+                if (stats.RequestedCount > 0)
+                    services.Add(new ServiceRating(stats, points / stats.RequestedCount, weight));
             }
-            double satisfaction = Math.Max(0, Math.Min(1, satisfactionPoints / requested));
+            double satisfaction = Math.Max(rules.WaveFloor, Math.Min(1, weightedPoints / totalWeight));
+            perfect &= completed > 0;
+            if (perfect) satisfaction = 1;
             int stars = 1;
             foreach (double threshold in rules.StarThresholds)
                 if (satisfaction >= threshold) stars++;
-            double reward = Math.Floor((double)completed * rules.CoinsPerCompletedRequest * rules.StarRewardMultipliers[stars - 1]);
+            double multiplier = rules.RewardMultipliers[perfect ? 5 : stars - 1];
+            double reward = Math.Floor((double)completed * rules.CoinsPerUnit * multiplier);
             if (double.IsInfinity(reward) || reward > int.MaxValue)
                 throw new OverflowException("Coin reward exceeds the supported range.");
             services.Sort((a, b) => {
                 int byImpact = b.LostSatisfactionPoints.CompareTo(a.LostSatisfactionPoints);
                 return byImpact != 0 ? byImpact : StringComparer.Ordinal.Compare(a.Stats.ServiceId, b.Stats.ServiceId);
             });
-            return new WaveResult(summary.WaveId, requested, completed, satisfaction, stars, (int)reward, services, rules.CalculateReputation(stars, completed));
+            return new WaveResult(summary.WaveId, requested, completed, satisfaction, stars, (int)reward, services,
+                rules.CalculateReputation(stars, completed), perfect);
         }
     }
 }

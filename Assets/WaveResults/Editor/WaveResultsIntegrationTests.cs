@@ -109,7 +109,7 @@ namespace ParadiseTycoon.WaveResults.Editor
                 FinishService(guests);
                 Assert.That(results.Current.Satisfaction, Is.LessThan(1));
                 Assert.That(results.Current.ServicesByImpact[0].Stats.ServiceId, Is.EqualTo("hotel"));
-                Assert.That(results.Current.ServicesByImpact[0].AverageWaitSeconds, Is.GreaterThan(settings.rating.FullSatisfactionWaitSeconds));
+                Assert.That(results.Current.ServicesByImpact[0].AverageWaitSeconds, Is.GreaterThan(settings.rating.PatienceGraceSeconds));
                 var panel = UnityEngine.Object.FindObjectsByType<WaveResultsPanel>().Single(p => p.IsVisible);
                 var suggestion = panel.GetComponentsInChildren<Text>().Single(t => t.name == "UpgradeSuggestion");
                 var detail = panel.GetComponentsInChildren<Button>().Single(b => b.name == "UpgradeDetails");

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Linq;
 
 namespace ParadiseTycoon.WaveResults
 {
@@ -12,9 +13,12 @@ namespace ParadiseTycoon.WaveResults
         public int CompletedCount { get; }
         public double CompletedRequestWaitSeconds { get; }
         public double QueueSeconds { get; }
+        /// <summary>Waiting time of each completed request. Without per-request data, each one waited the average.</summary>
+        public ReadOnlyCollection<double> RequestWaitSeconds { get; }
 
         public ServiceWaveStats(string serviceId, string displayName, int requestedCount,
-            int completedCount, double completedRequestWaitSeconds, double queueSeconds = 0)
+            int completedCount, double completedRequestWaitSeconds, double queueSeconds = 0,
+            IEnumerable<double> requestWaitSeconds = null)
         {
             if (string.IsNullOrWhiteSpace(serviceId)) throw new ArgumentException("Service ID is required.");
             if (string.IsNullOrWhiteSpace(displayName)) throw new ArgumentException("Service name is required.");
@@ -31,6 +35,11 @@ namespace ParadiseTycoon.WaveResults
             RequestedCount = requestedCount;
             CompletedCount = completedCount;
             CompletedRequestWaitSeconds = completedRequestWaitSeconds;
+            var waits = requestWaitSeconds?.ToArray() ?? Enumerable.Repeat(
+                completedCount == 0 ? 0 : completedRequestWaitSeconds / completedCount, completedCount).ToArray();
+            if (waits.Length != completedCount || waits.Any(wait => !double.IsFinite(wait) || wait < 0))
+                throw new ArgumentOutOfRangeException(nameof(requestWaitSeconds));
+            RequestWaitSeconds = Array.AsReadOnly(waits);
         }
     }
 
@@ -68,11 +77,11 @@ namespace ParadiseTycoon.WaveResults
         public double AverageWaitSeconds => Stats.CompletedCount == 0 ? 0 :
             Stats.CompletedRequestWaitSeconds / Stats.CompletedCount;
 
-        internal ServiceRating(ServiceWaveStats stats, double satisfaction)
+        internal ServiceRating(ServiceWaveStats stats, double satisfaction, double weight = 1)
         {
             Stats = stats;
             Satisfaction = satisfaction;
-            LostSatisfactionPoints = stats.RequestedCount * (1 - satisfaction);
+            LostSatisfactionPoints = stats.RequestedCount * (1 - satisfaction) * weight;
         }
     }
 
@@ -85,12 +94,15 @@ namespace ParadiseTycoon.WaveResults
         public int Stars { get; }
         public int Coins { get; }
         public int Reputation { get; }
+        /// <summary>Every request was seated within the grace period; the tier above 5★.</summary>
+        public bool IsPerfect { get; }
         public ReadOnlyCollection<ServiceRating> ServicesByImpact { get; }
         public ServiceWaveStats LongestQueue { get; }
 
         internal WaveResult(string waveId, int requested, int completed, double satisfaction,
-            int stars, int coins, List<ServiceRating> services, int reputation = 0)
+            int stars, int coins, List<ServiceRating> services, int reputation = 0, bool perfect = false)
         {
+            IsPerfect = perfect;
             WaveId = waveId;
             RequestedCount = requested;
             CompletedCount = completed;
