@@ -14,6 +14,15 @@ namespace ParadiseTycoon.GameState
         // Empty while the ship is still arriving. The order matches the accepted passengers.
         public GuestProgress[] guests;
         public ServiceBoost[] boosts;
+        // Optional for version 3 saves created before queue durations were tracked.
+        public ServiceQueueTime[] queueTimes;
+    }
+
+    [Serializable]
+    internal struct ServiceQueueTime
+    {
+        public string buildingId;
+        public float seconds;
     }
 
     [Serializable]
@@ -32,6 +41,7 @@ namespace ParadiseTycoon.GameState
     {
         public RequestProgress[] requests;
         public int requestIndex, stationOrder, waypoint, direction;
+        // departureDelay is the remaining time until this passenger leaves the ship.
         public float serviceProgress, departureDelay, queueDistance, animation;
         public Vector3 position;
         public Vector2[] route;

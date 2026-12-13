@@ -46,6 +46,7 @@ namespace ParadiseTycoon.Guests
             [NonSerialized] public Queue<Guest> waiting = new();
             [NonSerialized] public List<Guest> serving = new();
             [NonSerialized] public int total, completed;
+            [NonSerialized] public float queueSeconds;
             [NonSerialized] public int shownCompleted = -1, shownTotal = -1;
             [NonSerialized] public bool shownWarning;
             [NonSerialized] public Vector2[] approach;
@@ -112,9 +113,12 @@ namespace ParadiseTycoon.Guests
             return false;
         }
 
-        internal bool TryBoost(ResortBuilding building) =>
-            !ApplicationSuspended && Time.timeScale > 0 && CanBoost(building) &&
-            waveState.TryBoost(WaveId, building.BuildingId, CaptureProgress());
+        internal bool TryBoost(ResortBuilding building)
+        {
+            if (ApplicationSuspended || Time.timeScale <= 0 || !CanBoost(building)) return false;
+            var progress = CaptureProgress(out var queueTimes);
+            return waveState.TryBoost(WaveId, building.BuildingId, progress, queueTimes);
+        }
 
         // A rewards system can supply the rated payout before the wave is settled.
         public Func<string, IReadOnlyList<GuestRequestResult>, int> CalculateWaveReward { get; set; }
@@ -175,7 +179,10 @@ namespace ParadiseTycoon.Guests
                 return false;
             waveState = sharedState;
             foreach (var station in stations)
+            {
                 station.total = station.completed = 0;
+                station.queueSeconds = 0;
+            }
             return true;
         }
 
@@ -198,11 +205,19 @@ namespace ParadiseTycoon.Guests
         public IReadOnlyList<GuestRequestResult> CaptureRequests() => guests.SelectMany(g =>
             g.requests.Select((r, i) => new GuestRequestResult(g.id, r.station.building.BuildingId, i, r.state, r.wait))).ToArray();
 
+        /// <summary>Time with a nonempty queue in this wave, regardless of how many guests waited.</summary>
+        public float GetQueueSeconds(string buildingId)
+        {
+            foreach (var station in stations)
+                if (station.building.BuildingId == buildingId) return station.queueSeconds;
+            return 0;
+        }
+
         void Update() => Advance(Time.deltaTime);
 
         internal void Advance(float seconds)
         {
-            if (!IsRunning || ApplicationSuspended || seconds <= 0 || Time.timeScale <= 0) return;
+            if (!IsRunning || ApplicationSuspended || !float.IsFinite(seconds) || seconds <= 0 || Time.timeScale <= 0) return;
             if (finalRequests != null)
             {
                 if (Time.realtimeSinceStartupAsDouble >= nextSettlementAttempt) SettleWave();
@@ -210,6 +225,7 @@ namespace ParadiseTycoon.Guests
             }
             foreach (var station in stations)
             {
+                if (station.waiting.Count != 0) station.queueSeconds += seconds;
                 foreach (var guest in station.waiting) guest.requests[guest.index].wait += seconds;
                 var level = station.building.CurrentService;
                 if (level == null) continue;

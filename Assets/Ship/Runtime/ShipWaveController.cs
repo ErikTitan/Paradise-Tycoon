@@ -157,7 +157,7 @@ namespace ParadiseTycoon.Ship
                 progress.SavedWave is not ActiveWaveSave saved) return;
 
             saved.arrivalProgress = ship.ArrivalProgress;
-            if (State == ShipWaveState.Running) saved.guests = guestService.CaptureProgress();
+            if (State == ShipWaveState.Running) saved.guests = guestService.CaptureProgress(out saved.queueTimes);
             if (!progress.TrySaveActiveWave(saved)) Status("Rozbehnutú vlnu sa nepodarilo uložiť.");
         }
 
@@ -177,7 +177,7 @@ namespace ParadiseTycoon.Ship
 
             if (saved.guests is { Length: > 0 })
             {
-                if (!guestService.TryRestoreWave(saved.waveId, saved.passengers, saved.guests))
+                if (!guestService.TryRestoreWave(saved))
                 {
                     ReportRestoreFailure();
                     return;
@@ -257,11 +257,17 @@ namespace ParadiseTycoon.Ship
                 return;
             }
             WaveNumber = FirstUnusedWaveNumber(WaveNumber);
-            // The first ship after buying the pool introduces it at about half the usual demand (SCRUM-174).
-            // The shared state keeps this pending until a ship is accepted, so rejecting does not use it up.
+            // If both purchases are awaiting their first ship, introduce them one at a time.
             var services = AvailableServices();
-            IntroducedServiceId = SavedProgress?.FirstPoolWavePending == true && services.Contains(ResortBuilding.PoolId)
-                ? ResortBuilding.PoolId : null;
+            var progress = SavedProgress;
+            IntroducedServiceId = null;
+            if (progress?.FirstPoolWavePending == true && services.Contains(ResortBuilding.PoolId))
+            {
+                IntroducedServiceId = ResortBuilding.PoolId;
+                if (progress.FirstBungalowWavePending) services.Remove(ResortBuilding.BungalowId);
+            }
+            else if (progress?.FirstBungalowWavePending == true && services.Contains(ResortBuilding.BungalowId))
+                IntroducedServiceId = ResortBuilding.BungalowId;
             CurrentOffer = IntroducedServiceId != null
                 ? generator.NextIntroduction(services, IntroducedServiceId, WaveNumber)
                 : generator.Next(services, WaveNumber);

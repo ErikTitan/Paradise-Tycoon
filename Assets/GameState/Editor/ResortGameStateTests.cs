@@ -161,6 +161,41 @@ namespace ParadiseTycoon.GameState.Editor
         }
 
         [Test]
+        public void ReloadPreservesProgressBeforeAndAfterBothPurchases()
+        {
+            var state = Open(10000);
+            for (int wave = 1; wave <= 6; wave++)
+            {
+                string id = $"wave-{wave:000}";
+                Assert.That(state.TryBeginWave(id), Is.True);
+                Assert.That(state.TryCompleteWave(id, 100, 5), Is.True);
+                if (wave != 3 && wave != 6) continue;
+
+                string service = wave == 3 ? "pool" : "bungalow";
+                state = Open();
+                Assert.That(state.CompletedWaves, Is.EqualTo(wave));
+                Assert.That(state.Reputation, Is.EqualTo(wave * 5));
+                Assert.That(state.GetBuildingLevel(service, -1), Is.Zero);
+                int coins = state.Coins;
+                Assert.That(state.TryPurchaseBuilding(service, 600, 0), Is.True);
+                state = Open();
+                Assert.That(state.TryPurchaseBuilding(service, 600, 0), Is.False);
+                Assert.That(state.Coins, Is.EqualTo(coins - 600));
+                Assert.That(state.GetBuildingLevel(service, -1), Is.EqualTo(1));
+                Assert.That(state.TryBeginWave(id), Is.False);
+                Assert.That(state.TryCompleteWave(id, 100, 5), Is.False);
+            }
+
+            Assert.That(state.TryPurchaseUpgrade("bungalow", 1, 400), Is.True);
+            var restored = Open();
+            Assert.That(restored.GetBuildingLevel("pool", -1), Is.EqualTo(1));
+            Assert.That(restored.GetBuildingLevel("bungalow", -1), Is.EqualTo(2));
+            Assert.That(restored.FirstBungalowWavePending, Is.True);
+            Assert.That(restored.CompletedWaves, Is.EqualTo(6));
+            Assert.That(restored.Coins, Is.EqualTo(9000));
+        }
+
+        [Test]
         public void ActiveWaveRestartsAtTheLastBetweenWaveCheckpoint()
         {
             var state = Open();

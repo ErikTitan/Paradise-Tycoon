@@ -21,6 +21,7 @@ namespace ParadiseTycoon.Buildings
     public sealed class ResortBuilding : MonoBehaviour
     {
         internal const string PoolId = "pool";
+        internal const string BungalowId = "bungalow";
 
         [SerializeField] string buildingId;
         [SerializeField] string displayName;

@@ -124,6 +124,44 @@ namespace ParadiseTycoon.Ship.Editor
         }
 
         [UnityTest]
+        public IEnumerator PurchasesBetweenShipsKeepEachIntroductionThroughRestart()
+        {
+            yield return new EnterPlayMode();
+            var game = new Game();
+            try
+            {
+                yield return game.Load(reputationForPool: true);
+                Assert.That(game.State.TryPurchasePool(), Is.True);
+                Assert.That(game.State.TryPurchaseBuilding("bungalow", 600, 0), Is.True);
+                int balance = game.State.Coins;
+                yield return game.Restart();
+                Assert.That(game.State.Coins, Is.EqualTo(balance));
+                Assert.That(game.Ships.IntroducedServiceId, Is.EqualTo("pool"));
+                Assert.That(game.Ships.Accept(), Is.True);
+                Assert.That(game.State.FirstPoolWavePending, Is.False);
+                Assert.That(game.State.FirstBungalowWavePending, Is.True);
+                game.Boat.Complete();
+                yield return null;
+                yield return null;
+                game.FinishWave();
+
+                Assert.That(game.Ships.IntroducedServiceId, Is.EqualTo("bungalow"));
+                Assert.That(game.Ships.Reject(), Is.True);
+                yield return game.Restart();
+                Assert.That(game.Ships.IntroducedServiceId, Is.EqualTo("bungalow"));
+                var accepted = game.Ships.CurrentOffer;
+                Assert.That(accepted.RequestsPerService.Any(r => r.Key == "bungalow"), Is.True);
+                Assert.That(game.Ships.Accept(), Is.True);
+                yield return game.Restart();
+                AssertSameShip(game.Ships.CurrentOffer, accepted);
+                Assert.That(game.State.FirstBungalowWavePending, Is.False);
+                Assert.That(game.State.CompletedWaves, Is.EqualTo(2));
+            }
+            finally { game.Dispose(); }
+            yield return new ExitPlayMode();
+        }
+
+        [UnityTest]
         public IEnumerator AcceptedIntroShipIsRestoredExactlyDuringArrivalAndService()
         {
             yield return new EnterPlayMode();

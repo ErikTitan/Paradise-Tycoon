@@ -40,6 +40,7 @@ namespace ParadiseTycoon.GameState
             public int version, coins = -1, energy = -1, maxEnergy = -1, gems = -1;
             public int reputation;
             public bool firstPoolWavePending;
+            public bool firstBungalowWavePending;
             public SavedBuilding[] buildings;
             public string[] completedWaveIds;
             public ActiveWaveSave activeWave;
@@ -63,6 +64,7 @@ namespace ParadiseTycoon.GameState
         public int Gems => current.gems;
         public int Reputation => current.reputation;
         public bool FirstPoolWavePending => current.firstPoolWavePending;
+        public bool FirstBungalowWavePending => current.firstBungalowWavePending;
         public int PoolReputationThreshold { get; }
         public int PoolReputationMissing => Math.Max(0, PoolReputationThreshold - Reputation);
         public int PoolPurchaseCost { get; }
@@ -185,6 +187,13 @@ namespace ParadiseTycoon.GameState
                 (wave.guests.Length != wave.passengers.Length || wave.arrivalProgress != 1)) return false;
 
             var ids = new HashSet<string>(StringComparer.Ordinal);
+            if (wave.queueTimes != null)
+            {
+                foreach (var time in wave.queueTimes)
+                    if (string.IsNullOrEmpty(time.buildingId) || !catalog.ContainsKey(time.buildingId) ||
+                        !ids.Add(time.buildingId) || !float.IsFinite(time.seconds) || time.seconds < 0) return false;
+                ids.Clear();
+            }
             if (wave.boosts != null)
             {
                 foreach (var boost in wave.boosts)
@@ -244,8 +253,11 @@ namespace ParadiseTycoon.GameState
             next.coins -= cost;
             next.buildings = (SavedBuilding[])current.buildings.Clone();
             next.buildings[index].level++;
-            if (next.buildings[index].id == ResortBuilding.PoolId && next.buildings[index].level == 1)
-                next.firstPoolWavePending = true;
+            if (next.buildings[index].level == 1)
+            {
+                if (next.buildings[index].id == ResortBuilding.PoolId) next.firstPoolWavePending = true;
+                if (next.buildings[index].id == ResortBuilding.BungalowId) next.firstBungalowWavePending = true;
+            }
             return Commit(next);
         }
 
@@ -286,7 +298,7 @@ namespace ParadiseTycoon.GameState
             return null;
         }
 
-        internal bool TryBoost(string waveId, string buildingId, GuestProgress[] guests)
+        internal bool TryBoost(string waveId, string buildingId, GuestProgress[] guests, ServiceQueueTime[] queueTimes)
         {
             if (waveId == null || waveId != ActiveWaveId || current.activeWave.waveId != waveId ||
                 Energy < ServiceBoost.Cost || GetBuildingLevel(buildingId, 0) <= 0 ||
@@ -297,6 +309,7 @@ namespace ParadiseTycoon.GameState
             next.energy -= ServiceBoost.Cost;
             next.activeWave.arrivalProgress = 1;
             next.activeWave.guests = guests;
+            next.activeWave.queueTimes = queueTimes;
             int count = next.activeWave.boosts?.Length ?? 0;
             Array.Resize(ref next.activeWave.boosts, count + 1);
             next.activeWave.boosts[count] = new ServiceBoost { buildingId = buildingId, secondsLeft = ServiceBoost.Duration };
@@ -320,9 +333,16 @@ namespace ParadiseTycoon.GameState
 
             var next = current.Copy();
             next.activeWave = wave;
-            next.firstPoolWavePending = false;
+            // A purchase may be deferred, or both buildings may be bought between the same two ships.
+            if (next.firstPoolWavePending && RequestsService(wave, ResortBuilding.PoolId))
+                next.firstPoolWavePending = false;
+            if (next.firstBungalowWavePending && RequestsService(wave, ResortBuilding.BungalowId))
+                next.firstBungalowWavePending = false;
             return Commit(next, notify: !IsWaveActive);
         }
+
+        static bool RequestsService(ActiveWaveSave wave, string buildingId) =>
+            Array.Exists(wave.passengers, passenger => Array.IndexOf(passenger.serviceIds, buildingId) >= 0);
 
         // Compatibility for a wave owner that only toggles the original upgrade lock.
         internal void SetExternalWaveActive(bool active)

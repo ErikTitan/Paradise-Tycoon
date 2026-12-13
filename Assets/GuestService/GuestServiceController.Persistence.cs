@@ -7,8 +7,13 @@ namespace ParadiseTycoon.Guests
 {
     public sealed partial class GuestServiceController
     {
-        internal GuestProgress[] CaptureProgress()
+        internal GuestProgress[] CaptureProgress(out ServiceQueueTime[] queueTimes)
         {
+            queueTimes = stations.Where(station => station.queueSeconds > 0).Select(station => new ServiceQueueTime
+            {
+                buildingId = station.building.BuildingId,
+                seconds = station.queueSeconds
+            }).ToArray();
             var stationOrders = new Dictionary<Guest, int>();
             foreach (var station in stations)
             {
@@ -39,15 +44,25 @@ namespace ParadiseTycoon.Guests
             }).ToArray();
         }
 
-        internal bool TryRestoreWave(string waveId, AcceptedGuest[] passengers, GuestProgress[] progress)
+        internal bool TryRestoreWave(ActiveWaveSave wave)
         {
-            if (!TryPrepareWave(waveId, passengers, out var incoming) || progress.Length != incoming.Count)
+            var progress = wave.guests;
+            if (!TryPrepareWave(wave.waveId, wave.passengers, out var incoming) || progress.Length != incoming.Count)
                 return false;
 
             var stationOrders = new HashSet<(Station, GuestRequestState, int)>();
             for (int i = 0; i < incoming.Count; i++)
                 if (!RestoreGuest(incoming[i], progress[i], stationOrders)) return false;
-            if (!BeginWave(waveId)) return false;
+            if (!BeginWave(wave.waveId)) return false;
+
+            if (wave.queueTimes != null)
+            {
+                foreach (var time in wave.queueTimes)
+                {
+                    var station = stations.FirstOrDefault(s => s.building.BuildingId == time.buildingId);
+                    if (station != null) station.queueSeconds = time.seconds;
+                }
+            }
 
             for (int i = 0; i < incoming.Count; i++)
             {
@@ -67,7 +82,7 @@ namespace ParadiseTycoon.Guests
                 if (request.state == GuestRequestState.Waiting) request.station.waiting.Enqueue(guest);
                 else request.station.serving.Add(guest);
             }
-            ActivateWave(waveId, incoming);
+            ActivateWave(wave.waveId, incoming);
             return true;
         }
 
