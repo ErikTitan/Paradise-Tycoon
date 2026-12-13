@@ -51,7 +51,7 @@ namespace ParadiseTycoon.GameState.Editor
         public void PrototypeBungalowRequiresSixWavesAndFullPrice()
         {
             var state = new ResortGameState(directory, buildings, 899, new ResortEconomySettings(),
-                prototypeUnlocks: true);
+                prototypeUnlocks: true, workerAllocationEnabled: true);
             for (int wave = 1; wave <= 6; wave++)
             {
                 Assert.That(state.BungalowUnlocked, Is.False);

@@ -48,7 +48,7 @@ namespace ParadiseTycoon.GameState.Editor
             BuildingUpgradePanel purchase = null;
             float originalTime = Time.timeScale;
             ResortGameState Load() => new(directory, buildings, 10000,
-                new ResortEconomySettings { startingEnergy = 0 }, prototypeUnlocks: true);
+                new ResortEconomySettings { startingEnergy = 0 }, prototypeUnlocks: true, workerAllocationEnabled: true);
             void Bind(Scene loaded, LoadSceneMode mode)
             {
                 if (loaded.path != main) return;

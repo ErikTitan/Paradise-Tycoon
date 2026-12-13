@@ -11,5 +11,6 @@ namespace ParadiseTycoon.GameState
         [Min(0)] public float managerSpeedBonus = .2f;
         [Min(1)] public int bungalowPrice = 900;
         public bool prototypeUnlocks = true;
+        public bool workerAllocationEnabled;
     }
 }

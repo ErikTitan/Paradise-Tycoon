@@ -74,6 +74,7 @@ namespace ParadiseTycoon.GameState
         public int PoolPurchaseCost { get; }
         public int BungalowPurchaseCost { get; }
         public bool PrototypeUnlocks { get; }
+        public bool WorkerAllocationEnabled { get; }
         public const int PoolWave = 3, BungalowWave = 6;
         public bool PoolUnlocked => PrototypeUnlocks ? CompletedWaves >= PoolWave : PoolReputationMissing == 0;
         public bool BungalowUnlocked => CompletedWaves >= BungalowWave;
@@ -101,9 +102,11 @@ namespace ParadiseTycoon.GameState
         }
 
         public ResortGameState(string directory, ResortBuilding[] buildings, int startingCoins,
-            ResortEconomySettings settings, ResortProgressionSettings progression = null, bool prototypeUnlocks = false)
+            ResortEconomySettings settings, ResortProgressionSettings progression = null,
+            bool prototypeUnlocks = false, bool workerAllocationEnabled = false)
         {
             PrototypeUnlocks = prototypeUnlocks;
+            WorkerAllocationEnabled = workerAllocationEnabled;
             BungalowPurchaseCost = progression != null ? Math.Max(1, progression.bungalowPrice) : 900;
             path = Path.Combine(directory, SaveFileName);
             baseBuildingValue = Math.Max(0, settings.baseValuePerBuilding);
@@ -133,7 +136,7 @@ namespace ParadiseTycoon.GameState
                 }),
                 completedWaveIds = Array.Empty<string>()
             };
-            EnsureVacancy(initial);
+            if (WorkerAllocationEnabled) EnsureVacancy(initial);
             current = initial;
 
             try
@@ -163,7 +166,7 @@ namespace ParadiseTycoon.GameState
                 // Saves created before the manager use the starting bonus for this resort.
                 if (saved.managerSpeedBonus == -1) saved.managerSpeedBonus = initial.managerSpeedBonus;
                 Validate(saved);
-                EnsureVacancy(saved);
+                if (WorkerAllocationEnabled) EnsureVacancy(saved);
                 current = saved;
                 if (legacy) TrySaveBetweenWaves();
             }
@@ -181,9 +184,11 @@ namespace ParadiseTycoon.GameState
                 ? "beach_bar" : Array.Find(snapshot.buildings, b => b.level > 0).id;
         }
 
-        public bool HasWorker(string id) => id != current.vacantService && GetBuildingLevel(id, 0) > 0;
+        public bool HasWorker(string id) => WorkerAllocationEnabled && id != current.vacantService &&
+            GetBuildingLevel(id, 0) > 0;
 
-        internal float StaffedServiceSpeed(string id) => ManagerSpeedMultiplier * (HasWorker(id) ? 1f : .33f);
+        internal float StaffedServiceSpeed(string id) =>
+            ManagerSpeedMultiplier * (!WorkerAllocationEnabled || HasWorker(id) ? 1f : .33f);
 
         internal bool TryMoveWorker(string from, string to, GuestProgress[] progress, ServiceQueueTime[] queueTimes)
         {

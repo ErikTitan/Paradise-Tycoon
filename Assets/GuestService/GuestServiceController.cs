@@ -112,11 +112,14 @@ namespace ParadiseTycoon.Guests
         {
             if (!IsRunning) return;
             foreach (var station in stations)
-            {
-                if (station.building.BuildingId == from) station.catchingUp = false;
-                if (station.building.BuildingId == to) station.catchingUp = station.waiting.Count >= overloadThreshold;
-            }
+                station.catchingUp = CatchingUpAfterMove(station, from, to);
             Refresh();
+        }
+
+        bool CatchingUpAfterMove(Station station, string from, string to)
+        {
+            string id = station.building.BuildingId;
+            return id == to ? station.waiting.Count >= overloadThreshold : id != from && station.catchingUp;
         }
 
         internal bool CanBoost(ResortBuilding building)

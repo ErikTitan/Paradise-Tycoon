@@ -58,16 +58,18 @@ namespace ParadiseTycoon.Buildings
             bool wave = state.IsWaveActive && built && resort != null;
             var effect = wave ? resort.GetBoost(building.BuildingId) : null;
             float speed = serviceSpeed * (effect?.secondsLeft > 0 ? ServiceBoost.Multiplier : 1);
-            bool staffed = !built || resort == null || resort.HasWorker(building.BuildingId);
-            currentHeading.text = !built ? "STAVENISKO" : !staffed ? "BEZ PRACOVNÍKA    33 %"
-                : "S PRACOVNÍKOM    100 %";
+            bool useWorkers = resort?.WorkerAllocationEnabled == true;
+            bool staffed = !useWorkers || !built || resort.HasWorker(building.BuildingId);
+            currentHeading.text = !built ? "STAVENISKO" : !useWorkers ? "AKTUÁLNY STAV"
+                : staffed ? "S PRACOVNÍKOM    100 %" : "BEZ PRACOVNÍKA    33 %";
             float modifier = serviceSpeed / (staffed ? 1f : .33f);
             if (built && modifier > 1f)
-                currentHeading.text += $"    Bonus +{((modifier - 1) * 100).ToString("0.#", Slovak)} %";
+                currentHeading.text += $"    Manažér +{((modifier - 1) * 100).ToString("0.#", Slovak)} %";
+            string workerReward = useWorkers ? "    +1 pracovník" : "";
             current.text = built
                 ? $"Úroveň {building.Level}    {Service(currentService, speed)}"
-                : bungalowSite ? "Výhľad na oceán    +1 pracovník"
-                : poolSite ? "Relax    +1 pracovník" : "Stavenisko";
+                : bungalowSite ? "Výhľad na oceán" + workerReward
+                : poolSite ? "Relax" + workerReward : "Stavenisko";
             boost.gameObject.SetActive(wave);
             if (wave)
             {

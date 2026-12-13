@@ -56,7 +56,8 @@ namespace ParadiseTycoon.Buildings
                 var progression = Resources.Load<ResortProgressionSettings>("ResortProgressionSettings");
                 int coins = progression != null ? progression.startingCoins : startingCoins;
                 BindState(new ResortGameState(Application.persistentDataPath, buildings, coins, economy, progression,
-                    prototypeUnlocks: progression == null || progression.prototypeUnlocks));
+                    prototypeUnlocks: progression == null || progression.prototypeUnlocks,
+                    workerAllocationEnabled: progression != null && progression.workerAllocationEnabled));
             }
         }
 
@@ -67,11 +68,6 @@ namespace ParadiseTycoon.Buildings
             hud.BuildRequested += ShowBuildSite;
             hud.UpgradeRequested += ShowFromHud;
             EnsureState();
-            if (state is ResortGameState)
-            {
-                badges = Array.ConvertAll(buildings, building =>
-                    WorkerBadge.Create(panel.transform.parent, building, () => SelectWorker(building)));
-            }
             started = true;
             Refresh();
             if (state is ResortGameState resort && resort.SaveError != null)
@@ -175,7 +171,15 @@ namespace ParadiseTycoon.Buildings
 
         void RefreshBadges()
         {
-            if (badges == null || state is not ResortGameState resort) return;
+            if (state is not ResortGameState { WorkerAllocationEnabled: true } resort)
+            {
+                workerSource = null;
+                if (badges != null)
+                    foreach (var badge in badges) badge.gameObject.SetActive(false);
+                return;
+            }
+            badges ??= Array.ConvertAll(buildings, building =>
+                WorkerBadge.Create(panel.transform.parent, building, () => SelectWorker(building)));
             foreach (var badge in badges)
                 badge.Show(resort.HasWorker(badge.Building.BuildingId), workerSource);
         }
@@ -189,7 +193,7 @@ namespace ParadiseTycoon.Buildings
         void SelectWorker(ResortBuilding target)
         {
             if (IsPaused() || Time.timeScale <= 0 || panel.gameObject.activeSelf ||
-                state is not ResortGameState resort) return;
+                state is not ResortGameState { WorkerAllocationEnabled: true } resort) return;
             PauseMenuController.Instance?.PlayClick();
             if (target == null || target.Level == 0 || workerSource == target)
             {
@@ -212,7 +216,8 @@ namespace ParadiseTycoon.Buildings
             string from = workerSource.BuildingId;
             ClearWorkerSelection();
             ServiceQueueTime[] times = null;
-            var progress = GuestService != null && GuestService.IsRunning ? GuestService.CaptureProgress(out times) : null;
+            var progress = GuestService != null && GuestService.IsRunning
+                ? GuestService.CaptureProgress(out times, from, target.BuildingId) : null;
             if (!resort.TryMoveWorker(from, target.BuildingId, progress, times))
             {
                 hud.SetStatus("Presun sa nepodaril. Skús znova.");
