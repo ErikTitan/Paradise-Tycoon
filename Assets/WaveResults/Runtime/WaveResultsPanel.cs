@@ -217,7 +217,7 @@ namespace ParadiseTycoon.WaveResults
                         unlockTitle.text = pool ? "Bazén" : "Bungalovy";
                         int cost = pool ? resort.PoolPurchaseCost : resort.BungalowPurchaseCost;
                         unlockInfo.text = (pool ? "Relax" : "Výhľad na oceán") +
-                            $"    +1 pracovník\nVýstavba za {cost.ToString("N0", Format)} mincí";
+                            (resort.WorkerAllocationEnabled ? "    +1 pracovník" : "") + $"\nVýstavba za {cost.ToString("N0", Format)} mincí";
                     }
                 }
             }

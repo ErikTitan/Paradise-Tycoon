@@ -33,6 +33,7 @@ namespace ParadiseTycoon.Ship
 
         ShipOfferGenerator generator;
         PauseMenuController pauseMenu;
+        bool arrivalAnnounced;
 
         ShipWaveState state;
         public ShipWaveState State
@@ -131,6 +132,12 @@ namespace ParadiseTycoon.Ship
             // A building may be finished later; offer a ship as soon as something can serve guests.
             if (State == ShipWaveState.WaitingForServices && AvailableServices().Count > 0) NextOffer();
             if (State == ShipWaveState.Docked) StartService();
+            // Guests leave the ship gradually; tell the player once the last one is on the island.
+            if (State == ShipWaveState.Running && !arrivalAnnounced && guestService.AllGuestsOffShip)
+            {
+                arrivalAnnounced = true;
+                Status("Všetci hostia sú na ostrove.");
+            }
         }
 
         public bool Accept()
@@ -187,6 +194,7 @@ namespace ParadiseTycoon.Ship
                     return;
                 }
                 ship.ResumeArrival(1, null);
+                arrivalAnnounced = guestService.AllGuestsOffShip;
                 State = ShipWaveState.Running;
                 WaveNumber++;
                 Status("Rozbehnutá vlna obnovená.");
@@ -219,6 +227,7 @@ namespace ParadiseTycoon.Ship
         {
             if (guestService.TryStartWave(CurrentOffer.WaveId, CurrentOffer.CreatePassengers()))
             {
+                arrivalAnnounced = false;
                 State = ShipWaveState.Running;
                 WaveNumber++;
                 Status("Hostia vystupujú na ostrov.");
