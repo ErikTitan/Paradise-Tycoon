@@ -30,10 +30,14 @@ namespace ParadiseTycoon.Buildings
         bool started;
         string feedback = "";
 
-        internal event Action PoolPurchased;
+        internal event Action ServicePurchased;
         internal GuestServiceController GuestService { get; set; }
         int displayedSeconds;
         bool serviceRunning;
+        ResortBuilding workerSource;
+        WorkerBadge[] badges;
+        internal RectTransform OfferPanel { get; set; }
+        readonly Vector3[] offerCorners = new Vector3[4];
 
         // The same instance is used by purchases, the HUD, and the guest/ship systems.
         public ResortGameState GameState
@@ -51,7 +55,9 @@ namespace ParadiseTycoon.Buildings
             {
                 var progression = Resources.Load<ResortProgressionSettings>("ResortProgressionSettings");
                 int coins = progression != null ? progression.startingCoins : startingCoins;
-                BindState(new ResortGameState(Application.persistentDataPath, buildings, coins, economy, progression));
+                BindState(new ResortGameState(Application.persistentDataPath, buildings, coins, economy, progression,
+                    prototypeUnlocks: progression == null || progression.prototypeUnlocks,
+                    workerAllocationEnabled: progression != null && progression.workerAllocationEnabled));
             }
         }
 
@@ -59,7 +65,7 @@ namespace ParadiseTycoon.Buildings
         {
             panel.Bind(ConfirmOrPurchase, Boost, Close);
             panel.gameObject.SetActive(false);
-            hud.BuildRequested += ShowPoolSite;
+            hud.BuildRequested += ShowBuildSite;
             hud.UpgradeRequested += ShowFromHud;
             EnsureState();
             started = true;
@@ -83,9 +89,12 @@ namespace ParadiseTycoon.Buildings
 
         void OnDestroy()
         {
+            if (badges != null)
+                foreach (var badge in badges)
+                    if (badge != null) Destroy(badge.gameObject);
             if (hud != null)
             {
-                hud.BuildRequested -= ShowPoolSite;
+                hud.BuildRequested -= ShowBuildSite;
                 hud.UpgradeRequested -= ShowFromHud;
             }
             if (state != null) state.Changed -= Refresh;
@@ -94,6 +103,7 @@ namespace ParadiseTycoon.Buildings
         void Update()
         {
             bool paused = IsPaused();
+            if (paused && workerSource != null) ClearWorkerSelection();
             if (panel.gameObject.activeSelf || paused)
             {
                 worldPress = null;
@@ -132,11 +142,89 @@ namespace ParadiseTycoon.Buildings
                     hit = building;
             }
 
-            if (hit != null)
+            if (workerSource != null) SelectWorker(hit);
+            else if (hit != null)
             {
                 PauseMenuController.Instance?.PlayClick();
                 Open(hit);
             }
+        }
+
+        void LateUpdate()
+        {
+            if (badges == null) return;
+            bool offerVisible = OfferPanel != null && OfferPanel.gameObject.activeInHierarchy;
+            if (offerVisible) OfferPanel.GetWorldCorners(offerCorners);
+            // The HUD reserves 112 units at the top and scales with screen height.
+            float top = Screen.safeArea.yMax - 120f * Screen.height / 720f;
+            foreach (var badge in badges)
+            {
+                if (!badge.gameObject.activeSelf) continue;
+                var point = worldCamera.WorldToScreenPoint(badge.Building.MarkerPosition);
+                var half = badge.rectTransform.rect.size * (.5f * badge.canvas.scaleFactor);
+                point.y = Mathf.Min(point.y, top - half.y);
+                if (offerVisible && point.y + half.y > offerCorners[0].y && point.y - half.y < offerCorners[1].y)
+                    point.x = Mathf.Min(point.x, offerCorners[0].x - half.x - 6);
+                badge.transform.position = new Vector3(point.x, point.y, 0);
+            }
+        }
+
+        void RefreshBadges()
+        {
+            if (state is not ResortGameState { WorkerAllocationEnabled: true } resort)
+            {
+                workerSource = null;
+                if (badges != null)
+                    foreach (var badge in badges) badge.gameObject.SetActive(false);
+                return;
+            }
+            badges ??= Array.ConvertAll(buildings, building =>
+                WorkerBadge.Create(panel.transform.parent, building, () => SelectWorker(building)));
+            foreach (var badge in badges)
+                badge.Show(resort.HasWorker(badge.Building.BuildingId), workerSource);
+        }
+
+        void ClearWorkerSelection()
+        {
+            workerSource = null;
+            RefreshBadges();
+        }
+
+        void SelectWorker(ResortBuilding target)
+        {
+            if (IsPaused() || Time.timeScale <= 0 || panel.gameObject.activeSelf ||
+                state is not ResortGameState { WorkerAllocationEnabled: true } resort) return;
+            PauseMenuController.Instance?.PlayClick();
+            if (target == null || target.Level == 0 || workerSource == target)
+            {
+                ClearWorkerSelection();
+                hud.SetStatus("Presun zrušený.");
+                return;
+            }
+            if (resort.HasWorker(target.BuildingId))
+            {
+                workerSource = target;
+                RefreshBadges();
+                hud.SetStatus("Ťukni na budovu označenú SEM.");
+                return;
+            }
+            if (workerSource == null)
+            {
+                hud.SetStatus("Najprv vyber pracovníka na inej budove.");
+                return;
+            }
+            string from = workerSource.BuildingId;
+            ClearWorkerSelection();
+            ServiceQueueTime[] times = null;
+            var progress = GuestService != null && GuestService.IsRunning
+                ? GuestService.CaptureProgress(out times, from, target.BuildingId) : null;
+            if (!resort.TryMoveWorker(from, target.BuildingId, progress, times))
+            {
+                hud.SetStatus("Presun sa nepodaril. Skús znova.");
+                return;
+            }
+            GuestService?.WorkerMoved(from, target.BuildingId);
+            hud.SetStatus($"{target.DisplayName} má pracovníka.");
         }
 
         bool IsOverUi(Vector2 screenPoint)
@@ -171,10 +259,12 @@ namespace ParadiseTycoon.Buildings
             else hud.SetStatus("Vyber budovu na ostrove.");
         }
 
-        void ShowPoolSite()
+        void ShowBuildSite()
         {
-            var pool = System.Array.Find(buildings, building => building.IsPoolSite);
-            if (pool != null) Open(pool);
+            var pool = Array.Find(buildings, building => building.IsPoolSite);
+            var bungalow = Array.Find(buildings, building => building.IsBungalowSite);
+            var site = pool ?? bungalow;
+            if (site != null) Open(site);
             else hud.SetStatus("Nie je dostupné stavenisko na nákup.");
         }
 
@@ -183,6 +273,7 @@ namespace ParadiseTycoon.Buildings
         internal void Open(ResortBuilding building)
         {
             worldPress = null;
+            ClearWorkerSelection();
             selected = building;
             confirming = false;
             feedback = "";
@@ -198,9 +289,9 @@ namespace ParadiseTycoon.Buildings
         {
             serviceRunning = CanBoostSelected();
             displayedSeconds = RemainingSeconds();
-            float managerSpeed = GuestService != null ? GuestService.ManagerSpeed(selected.BuildingId)
-                : GameState?.ManagerSpeedMultiplier ?? 1f;
-            panel.Show(selected, state, confirming, feedback, managerSpeed, serviceRunning);
+            float speed = GuestService != null ? GuestService.ServiceSpeed(selected.BuildingId) :
+                GameState?.StaffedServiceSpeed(selected.BuildingId) ?? 1f;
+            panel.Show(selected, state, confirming, feedback, speed, serviceRunning);
         }
 
         void Boost()
@@ -236,6 +327,8 @@ namespace ParadiseTycoon.Buildings
         {
             if (!started) return;
             ApplyBuildingLevels();
+            if (workerSource != null && GameState?.HasWorker(workerSource.BuildingId) != true) workerSource = null;
+            RefreshBadges();
             if (selected == null || !panel.gameObject.activeSelf) return;
             if (selected.Level != quotedLevel || state.IsWaveActive) confirming = false;
             if (state.IsWaveActive || serviceRunning) feedback = "";
@@ -244,12 +337,14 @@ namespace ParadiseTycoon.Buildings
 
         void ConfirmOrPurchase()
         {
-            if (selected == null || IsPaused()) return;
+            if (selected == null || !panel.gameObject.activeSelf || IsPaused()) return;
             var resort = state as ResortGameState;
             bool buyingPool = selected.IsPoolSite && resort != null;
+            bool buyingBungalow = selected.IsBungalowSite && resort != null;
             var next = selected.GetLevel(selected.Level + 1);
             if (next == null || state.IsWaveActive ||
-                (buyingPool ? resort.PoolReputationMissing > 0 || resort.Coins < resort.PoolPurchaseCost
+                (buyingPool ? !resort.PoolUnlocked || resort.Coins < resort.PoolPurchaseCost
+                    : buyingBungalow ? !resort.BungalowUnlocked || resort.Coins < resort.BungalowPurchaseCost
                     : selected.Level == 0 || state.Coins < next.Cost))
             {
                 confirming = false;
@@ -268,16 +363,16 @@ namespace ParadiseTycoon.Buildings
             }
 
             confirming = false;
-            if (buyingPool)
+            if (buyingPool || buyingBungalow)
             {
-                if (resort.TryPurchasePool())
+                if (buyingPool ? resort.TryPurchasePool() : resort.TryPurchaseBungalow())
                 {
                     panel.gameObject.SetActive(false);
-                    hud.SetStatus("Bazén je postavený.");
-                    PoolPurchased?.Invoke();
+                    hud.SetStatus(buyingPool ? "Bazén je postavený." : "Bungalovy • Výhľad na oceán • +1 pracovník");
+                    ServicePurchased?.Invoke();
                     return;
                 }
-                feedback = "Bazén sa nepodarilo kúpiť. Skús znova.";
+                feedback = "Nákup sa nepodaril. Skús znova.";
                 Refresh();
                 return;
             }

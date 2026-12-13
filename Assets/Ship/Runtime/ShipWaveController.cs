@@ -91,7 +91,11 @@ namespace ParadiseTycoon.Ship
             guestService.WaveCompleted += OnWaveCompleted;
             pauseMenu = PauseMenuController.Instance;
             if (pauseMenu != null) pauseMenu.Paused += SaveActiveWave;
-            if (upgrades != null) upgrades.PoolPurchased += RefreshOfferAfterPoolPurchase;
+            if (upgrades != null)
+            {
+                upgrades.OfferPanel = (RectTransform)panel.transform;
+                upgrades.ServicePurchased += RefreshOfferAfterPurchase;
+            }
             panel.Bind(() => Accept(), () => Reject());
             // Build the first offer from restored ownership even if this Start runs before upgrades.Start.
             var progress = SavedProgress;
@@ -118,7 +122,7 @@ namespace ParadiseTycoon.Ship
         {
             if (guestService != null) guestService.WaveCompleted -= OnWaveCompleted;
             if (pauseMenu != null) pauseMenu.Paused -= SaveActiveWave;
-            if (upgrades != null) upgrades.PoolPurchased -= RefreshOfferAfterPoolPurchase;
+            if (upgrades != null) upgrades.ServicePurchased -= RefreshOfferAfterPurchase;
         }
 
         void Update()
@@ -243,7 +247,7 @@ namespace ParadiseTycoon.Ship
         // An offer already on screen is replaced, so the player sees the new service before accepting (SCRUM-173).
         // The panel marks it as new; the HUD keeps the purchase message. During results or while the ship leaves,
         // the next offer is created afterwards and includes it anyway.
-        void RefreshOfferAfterPoolPurchase()
+        void RefreshOfferAfterPurchase()
         {
             if (State is ShipWaveState.Offered or ShipWaveState.WaitingForServices) NextOffer();
         }
@@ -270,7 +274,9 @@ namespace ParadiseTycoon.Ship
                 IntroducedServiceId = ResortBuilding.BungalowId;
             CurrentOffer = IntroducedServiceId != null
                 ? generator.NextIntroduction(services, IntroducedServiceId, WaveNumber)
-                : generator.Next(services, WaveNumber);
+                : progress?.PrototypeUnlocks == true && WaveNumber == 1 && CurrentOffer == null &&
+                  services.Contains("beach_bar") && services.Contains("hotel") && services.Contains("restaurant")
+                    ? OpeningOffer() : generator.Next(services, WaveNumber);
             if (CurrentOffer == null)
             {
                 State = ShipWaveState.WaitingForServices;
@@ -282,6 +288,17 @@ namespace ParadiseTycoon.Ship
                 panel.Show(CurrentOffer, DisplayName, IntroducedServiceId);
             }
             OfferChanged?.Invoke(CurrentOffer);
+        }
+
+        // A reproducible first offer makes the unstaffed bar a visible decision in the prototype.
+        // Rejection returns to the regular generator. Restores always use the accepted passenger list.
+        static ShipOffer OpeningOffer()
+        {
+            string id = ShipOfferGenerator.WaveId(1);
+            var ids = Enumerable.Range(1, 16).Select(n => $"{id}-guest-{n}").ToArray();
+            var requests = Enumerable.Range(0, ids.Length).Select(n => (IReadOnlyList<string>)(n % 2 == 0
+                ? new[] { "beach_bar" } : new[] { "beach_bar", n % 4 == 1 ? "hotel" : "restaurant" })).ToArray();
+            return new ShipOffer(id, ids, requests);
         }
 
         ResortGameState SavedProgress => upgrades != null ? upgrades.GameState : null;

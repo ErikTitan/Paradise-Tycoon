@@ -7,13 +7,15 @@ namespace ParadiseTycoon.Guests
 {
     public sealed partial class GuestServiceController
     {
-        internal GuestProgress[] CaptureProgress(out ServiceQueueTime[] queueTimes)
+        internal GuestProgress[] CaptureProgress(out ServiceQueueTime[] queueTimes, string workerFrom = null, string workerTo = null)
         {
-            queueTimes = stations.Where(station => station.queueSeconds > 0).Select(station => new ServiceQueueTime
+            // A transfer is saved before the live queue status is changed.
+            queueTimes = stations.Select(station => new ServiceQueueTime
             {
                 buildingId = station.building.BuildingId,
-                seconds = station.queueSeconds
-            }).ToArray();
+                seconds = station.queueSeconds,
+                catchingUp = CatchingUpAfterMove(station, workerFrom, workerTo)
+            }).Where(time => time.seconds > 0 || time.catchingUp).ToArray();
             var stationOrders = new Dictionary<Guest, int>();
             foreach (var station in stations)
             {
@@ -60,7 +62,9 @@ namespace ParadiseTycoon.Guests
                 foreach (var time in wave.queueTimes)
                 {
                     var station = stations.FirstOrDefault(s => s.building.BuildingId == time.buildingId);
-                    if (station != null) station.queueSeconds = time.seconds;
+                    if (station == null) continue;
+                    station.queueSeconds = time.seconds;
+                    station.catchingUp = waveState?.WorkerAllocationEnabled == true && time.catchingUp;
                 }
             }
 

@@ -61,7 +61,7 @@ namespace ParadiseTycoon.Ship.Editor
             var game = new Game();
             try
             {
-                yield return game.Load(reputationForPool: true);
+                foreach (var step in game.Load(reputationForPool: true)) yield return step;
                 var ships = game.Ships;
 
                 // SCRUM-172: enough reputation, but the pool is not bought, so nobody asks for it.
@@ -108,7 +108,7 @@ namespace ParadiseTycoon.Ship.Editor
                 Assert.That(ships.IntroducedServiceId, Is.Null, "Only the first accepted ship is an introduction.");
 
                 // After a restart the introduction stays used up, and an owned pool is still offered.
-                yield return game.Restart();
+                foreach (var step in game.Restart()) yield return step;
                 Assert.That(game.State.FirstPoolWavePending, Is.False);
                 Assert.That(game.Ships.IntroducedServiceId, Is.Null);
                 bool poolOffered = false;
@@ -130,11 +130,11 @@ namespace ParadiseTycoon.Ship.Editor
             var game = new Game();
             try
             {
-                yield return game.Load(reputationForPool: true);
+                foreach (var step in game.Load(reputationForPool: true)) yield return step;
                 Assert.That(game.State.TryPurchasePool(), Is.True);
                 Assert.That(game.State.TryPurchaseBuilding("bungalow", 600, 0), Is.True);
                 int balance = game.State.Coins;
-                yield return game.Restart();
+                foreach (var step in game.Restart()) yield return step;
                 Assert.That(game.State.Coins, Is.EqualTo(balance));
                 Assert.That(game.Ships.IntroducedServiceId, Is.EqualTo("pool"));
                 Assert.That(game.Ships.Accept(), Is.True);
@@ -147,12 +147,12 @@ namespace ParadiseTycoon.Ship.Editor
 
                 Assert.That(game.Ships.IntroducedServiceId, Is.EqualTo("bungalow"));
                 Assert.That(game.Ships.Reject(), Is.True);
-                yield return game.Restart();
+                foreach (var step in game.Restart()) yield return step;
                 Assert.That(game.Ships.IntroducedServiceId, Is.EqualTo("bungalow"));
                 var accepted = game.Ships.CurrentOffer;
                 Assert.That(accepted.RequestsPerService.Any(r => r.Key == "bungalow"), Is.True);
                 Assert.That(game.Ships.Accept(), Is.True);
-                yield return game.Restart();
+                foreach (var step in game.Restart()) yield return step;
                 AssertSameShip(game.Ships.CurrentOffer, accepted);
                 Assert.That(game.State.FirstBungalowWavePending, Is.False);
                 Assert.That(game.State.CompletedWaves, Is.EqualTo(2));
@@ -168,7 +168,7 @@ namespace ParadiseTycoon.Ship.Editor
             var game = new Game();
             try
             {
-                yield return game.Load(reputationForPool: true);
+                foreach (var step in game.Load(reputationForPool: true)) yield return step;
                 game.BuyPool();
                 var accepted = game.Ships.CurrentOffer;
                 Assert.That(game.Ships.IntroducedServiceId, Is.EqualTo("pool"));
@@ -176,7 +176,7 @@ namespace ParadiseTycoon.Ship.Editor
 
                 // SCRUM-175: closed while the ship is still sailing in.
                 game.Ships.SendMessage("OnApplicationPause", true);
-                yield return game.Restart();
+                foreach (var step in game.Restart()) yield return step;
                 Assert.That(game.Ships.State, Is.EqualTo(ShipWaveState.Arriving));
                 AssertSameShip(game.Ships.CurrentOffer, accepted);
                 Assert.That(game.Ships.IntroducedServiceId, Is.Null);
@@ -191,7 +191,7 @@ namespace ParadiseTycoon.Ship.Editor
                 // Closed again while guests are being served.
                 game.Guests.SendMessage("Advance", 1f);
                 game.Ships.SendMessage("OnApplicationPause", true);
-                yield return game.Restart();
+                foreach (var step in game.Restart()) yield return step;
                 Assert.That(game.Ships.State, Is.EqualTo(ShipWaveState.Running));
                 AssertSameShip(game.Ships.CurrentOffer, accepted);
                 AssertServed(game.Guests, accepted);
@@ -269,7 +269,7 @@ namespace ParadiseTycoon.Ship.Editor
                 settings.ApplyModifiedPropertiesWithoutUndo();
             }
 
-            public IEnumerator Load(bool reputationForPool)
+            public IEnumerable Load(bool reputationForPool)
             {
                 giveReputation = reputationForPool;
                 SceneManager.sceneLoaded += BindBeforeStart;
@@ -277,7 +277,7 @@ namespace ParadiseTycoon.Ship.Editor
                 yield return null;
             }
 
-            public IEnumerator Restart()
+            public IEnumerable Restart()
             {
                 Time.timeScale = 0;
                 yield return SceneManager.UnloadSceneAsync(scene);

@@ -23,6 +23,7 @@ namespace ParadiseTycoon.GameState
     {
         public string buildingId;
         public float seconds;
+        public bool catchingUp;
     }
 
     [Serializable]

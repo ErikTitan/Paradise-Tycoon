@@ -39,59 +39,69 @@ namespace ParadiseTycoon.Buildings
         }
 
         internal void Show(ResortBuilding building, IBuildingUpgradeState state, bool confirming, string message,
-            float managerSpeed, bool serviceRunning)
+            float serviceSpeed, bool serviceRunning)
         {
             var currentService = building.CurrentService;
             var nextService = building.GetLevel(building.Level + 1);
             bool built = currentService != null;
             var resort = state as ResortGameState;
             bool poolSite = building.IsPoolSite && resort != null;
-            int reputationMissing = poolSite ? resort.PoolReputationMissing : 0;
-            bool showPurchase = nextService != null && (built || (poolSite && reputationMissing == 0));
-            int cost = showPurchase ? (poolSite ? resort.PoolPurchaseCost : nextService.Cost) : 0;
+            bool bungalowSite = building.IsBungalowSite && resort != null;
+            bool newService = poolSite || bungalowSite;
+            bool unlocked = poolSite ? resort.PoolUnlocked : bungalowSite && resort.BungalowUnlocked;
+            int reputationMissing = poolSite && !resort.PrototypeUnlocks ? resort.PoolReputationMissing : 0;
+            bool showPurchase = nextService != null && (built || unlocked);
+            int cost = poolSite ? resort.PoolPurchaseCost : bungalowSite ? resort.BungalowPurchaseCost : nextService?.Cost ?? 0;
             int missing = showPurchase ? Mathf.Max(0, cost - state.Coins) : 0;
 
             title.text = building.DisplayName;
             bool wave = state.IsWaveActive && built && resort != null;
             var effect = wave ? resort.GetBoost(building.BuildingId) : null;
-            float speed = managerSpeed * (effect?.secondsLeft > 0 ? ServiceBoost.Multiplier : 1);
-            currentHeading.text = built
-                ? $"AKTUÁLNY STAV     Manažér {(100 * (managerSpeed - 1)).ToString("+0.#;-0.#;0", Slovak)} %"
-                : "AKTUÁLNY STAV";
+            float speed = serviceSpeed * (effect?.secondsLeft > 0 ? ServiceBoost.Multiplier : 1);
+            bool useWorkers = resort?.WorkerAllocationEnabled == true;
+            bool staffed = !useWorkers || !built || resort.HasWorker(building.BuildingId);
+            currentHeading.text = !built ? "STAVENISKO" : !useWorkers ? "AKTUÁLNY STAV"
+                : staffed ? "S PRACOVNÍKOM    100 %" : "BEZ PRACOVNÍKA    33 %";
+            float modifier = serviceSpeed / (staffed ? 1f : .33f);
+            if (built && modifier > 1f)
+                currentHeading.text += $"    Manažér +{((modifier - 1) * 100).ToString("0.#", Slovak)} %";
+            string workerReward = useWorkers ? "    +1 pracovník" : "";
             current.text = built
                 ? $"Úroveň {building.Level}    {Service(currentService, speed)}"
-                : poolSite ? $"Stavenisko    Reputácia {resort.Reputation} / {resort.PoolReputationThreshold}" : "Stavenisko";
+                : bungalowSite ? "Výhľad na oceán" + workerReward
+                : poolSite ? "Relax" + workerReward : "Stavenisko";
             boost.gameObject.SetActive(wave);
             if (wave)
             {
                 buy.interactable = false;
                 buy.gameObject.SetActive(false);
-                ShowBoost(currentService, managerSpeed, effect, resort.Energy, serviceRunning, message);
+                ShowBoost(currentService, serviceSpeed, effect, resort.Energy, serviceRunning, message);
                 gameObject.SetActive(true);
                 return;
             }
-            nextHeading.text = "PO VYLEPŠENÍ";
+            nextHeading.text = newService ? unlocked ? "PO VÝSTAVBE" : "ODOMKNUTIE" : "PO VYLEPŠENÍ";
             next.text = reputationMissing > 0
                 ? $"Chýbajúca reputácia: {reputationMissing.ToString("N0", Slovak)}"
+                : newService && !unlocked ? $"Dokončené vlny {resort.CompletedWaves} / {(poolSite ? ResortGameState.PoolWave : ResortGameState.BungalowWave)}"
                 : showPurchase
-                ? $"Úroveň {building.Level + 1}    {Service(nextService, managerSpeed)}"
+                ? $"Úroveň {building.Level + 1}    {Service(nextService, newService ? resort.ManagerSpeedMultiplier : serviceSpeed)}"
                 : built ? "Maximálna úroveň" : "Vylepšenia budú dostupné po postavení budovy.";
             price.text = showPurchase
                 ? $"Cena {cost.ToString("N0", Slovak)}"
                 : "";
             UpdatePriceIcon(showPurchase);
             feedback.text = state.IsWaveActive && showPurchase
-                ? poolSite ? "Bazén môžeš kúpiť medzi vlnami." : "Vylepšenia sú dostupné medzi vlnami."
+                ? newService ? "Stavať môžeš medzi vlnami." : "Vylepšenia sú dostupné medzi vlnami."
                 : missing > 0 ? $"Chýba {missing.ToString("N0", Slovak)} mincí."
-                : confirming ? poolSite ? "Potvrď nákup bazéna." : ""
+                : confirming ? poolSite ? "Potvrď nákup bazéna." : bungalowSite ? "Potvrď nákup bungalovov." : ""
                 : message;
-            buyLabel.text = confirming ? "Potvrdiť nákup" : poolSite ? "Kúpiť bazén" : "Vylepšiť";
+            buyLabel.text = confirming ? "Potvrdiť nákup" : poolSite ? "Kúpiť bazén" : bungalowSite ? "Kúpiť bungalovy" : "Vylepšiť";
             buy.gameObject.SetActive(showPurchase);
             buy.interactable = showPurchase && !state.IsWaveActive && missing == 0;
             gameObject.SetActive(true);
         }
 
-        void ShowBoost(BuildingLevel level, float managerSpeed, ServiceBoost? effect, int energy, bool running, string message)
+        void ShowBoost(BuildingLevel level, float serviceSpeed, ServiceBoost? effect, int energy, bool running, string message)
         {
             int remaining = Mathf.CeilToInt(effect?.secondsLeft ?? 0);
             bool active = remaining > 0;
@@ -99,7 +109,7 @@ namespace ParadiseTycoon.Buildings
             nextHeading.text = active ? "AKTÍVNE ZRÝCHLENIE" : "ZRÝCHLENIE";
             next.text = active ? $"{ServiceBoost.Multiplier}× rýchlosť    Zostáva {remaining} s"
                 : effect.HasValue ? "Zrýchlenie skončilo"
-                : $"{TimePerRequest(level, managerSpeed * ServiceBoost.Multiplier)}    na {ServiceBoost.Duration} s";
+                : $"{TimePerRequest(level, serviceSpeed * ServiceBoost.Multiplier)}    na {ServiceBoost.Duration} s";
             price.text = effect.HasValue ? $"Energia {energy}" : $"Cena {ServiceBoost.Cost}    Máš {energy}";
             UpdatePriceIcon(true, HudIcon.Shape.Energy);
             feedback.text = !effect.HasValue && missing > 0 ? $"Chýbajúca energia: {missing}. Vlna pokračuje."

@@ -16,3 +16,4 @@ MonoBehaviour:
   poolReputationRequired: 30
   poolPrice: 600
   managerSpeedBonus: 0.2
+  workerAllocationEnabled: 0

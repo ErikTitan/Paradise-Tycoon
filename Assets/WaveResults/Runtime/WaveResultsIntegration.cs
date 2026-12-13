@@ -108,6 +108,14 @@ namespace ParadiseTycoon.WaveResults
 
         string ProgressText()
         {
+            if (state.PrototypeUnlocks)
+            {
+                if (state.CompletedWaves < ResortGameState.PoolWave)
+                    return $"Bazén po 3. vlne   •   Dokončené vlny {state.CompletedWaves} / 3";
+                if (state.CompletedWaves < ResortGameState.BungalowWave)
+                    return $"Bungalovy po 6. vlne   •   Dokončené vlny {state.CompletedWaves} / 6";
+                return $"Dokončené vlny    {state.CompletedWaves}";
+            }
             if (state.GetBuildingLevel("pool", 0) > 0)
                 return "Celková reputácia: " + state.Reputation;
             return state.PoolReputationMissing == 0

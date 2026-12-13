@@ -11,9 +11,10 @@ namespace ParadiseTycoon.WaveResults
         public int RequestedCount { get; }
         public int CompletedCount { get; }
         public double CompletedRequestWaitSeconds { get; }
+        public double QueueSeconds { get; }
 
         public ServiceWaveStats(string serviceId, string displayName, int requestedCount,
-            int completedCount, double completedRequestWaitSeconds)
+            int completedCount, double completedRequestWaitSeconds, double queueSeconds = 0)
         {
             if (string.IsNullOrWhiteSpace(serviceId)) throw new ArgumentException("Service ID is required.");
             if (string.IsNullOrWhiteSpace(displayName)) throw new ArgumentException("Service name is required.");
@@ -22,6 +23,9 @@ namespace ParadiseTycoon.WaveResults
             if (double.IsNaN(completedRequestWaitSeconds) || double.IsInfinity(completedRequestWaitSeconds)
                 || completedRequestWaitSeconds < 0 || (completedCount == 0 && completedRequestWaitSeconds != 0))
                 throw new ArgumentOutOfRangeException(nameof(completedRequestWaitSeconds));
+            if (!double.IsFinite(queueSeconds) || queueSeconds < 0 || queueSeconds > completedRequestWaitSeconds)
+                throw new ArgumentOutOfRangeException(nameof(queueSeconds));
+            QueueSeconds = queueSeconds;
             ServiceId = serviceId;
             DisplayName = displayName;
             RequestedCount = requestedCount;
@@ -82,6 +86,7 @@ namespace ParadiseTycoon.WaveResults
         public int Coins { get; }
         public int Reputation { get; }
         public ReadOnlyCollection<ServiceRating> ServicesByImpact { get; }
+        public ServiceWaveStats LongestQueue { get; }
 
         internal WaveResult(string waveId, int requested, int completed, double satisfaction,
             int stars, int coins, List<ServiceRating> services, int reputation = 0)
@@ -94,6 +99,15 @@ namespace ParadiseTycoon.WaveResults
             Coins = coins;
             Reputation = reputation;
             ServicesByImpact = services.AsReadOnly();
+            foreach (var service in services)
+            {
+                var stats = service.Stats;
+                if (stats.QueueSeconds <= 0) continue;
+                if (LongestQueue == null || stats.QueueSeconds > LongestQueue.QueueSeconds ||
+                    (stats.QueueSeconds == LongestQueue.QueueSeconds &&
+                     StringComparer.Ordinal.Compare(stats.ServiceId, LongestQueue.ServiceId) < 0))
+                    LongestQueue = stats;
+            }
         }
     }
 }

@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Text;
 using ParadiseTycoon.Buildings;
 using ParadiseTycoon.Hud;
+using ParadiseTycoon.GameState;
 using ParadiseTycoon.Scrum104;
 using UnityEngine;
 using UnityEngine.UI;
@@ -19,7 +20,10 @@ namespace ParadiseTycoon.WaveResults
         GameObject overlay;
         Text satisfaction, completed, reward, reputation, progression, explanation;
         Text suggestion;
-        Button detail;
+        Button detail, continueButton;
+        RectTransform unlockCard;
+        Text unlockTitle, unlockInfo;
+        ResortBuilding unlocked;
         ResortBuilding recommended;
         internal BuildingUpgradeController Upgrades { get; set; }
         public Func<string> ProgressionText { get; set; }
@@ -147,9 +151,15 @@ namespace ParadiseTycoon.WaveResults
             suggestion.resizeTextMaxSize = 21;
             var buttonRow = CenteredRow("ButtonRow", card, 50);
             buttonRow.GetComponent<HorizontalLayoutGroup>().spacing = 16;
-            ActionButton("ReturnToIsland", buttonRow, "Späť na ostrov", 480, Sea).onClick.AddListener(() => {
+            continueButton = ActionButton("ReturnToIsland", buttonRow, "Späť na ostrov", 480, Sea);
+            continueButton.onClick.AddListener(() => {
                 if (PauseMenuController.Instance != null) PauseMenuController.Instance.PlayClick();
-                ReturnRequested?.Invoke();
+                if (unlocked == null) ReturnRequested?.Invoke();
+                else
+                {
+                    card.gameObject.SetActive(false);
+                    unlockCard.gameObject.SetActive(true);
+                }
             });
             detail = ActionButton("UpgradeDetails", buttonRow, "Detail budovy", 300, Ink);
             detail.onClick.AddListener(() => {
@@ -159,7 +169,59 @@ namespace ParadiseTycoon.WaveResults
                 ReturnRequested?.Invoke();
                 if (!IsVisible) Upgrades.Open(building);
             });
+            BuildUnlockCard();
             overlay.SetActive(false);
+        }
+
+        void BuildUnlockCard()
+        {
+            unlockCard = Rect("UnlockCard", safeArea);
+            unlockCard.gameObject.AddComponent<Image>().color = new Color(.94f, .96f, .91f);
+            var layout = unlockCard.gameObject.AddComponent<VerticalLayoutGroup>();
+            layout.padding = new RectOffset(30, 30, 26, 26);
+            layout.spacing = 12;
+            layout.childForceExpandHeight = false;
+            layout.childAlignment = TextAnchor.MiddleCenter;
+            var caption = Label("NewArea", unlockCard, "NOVÁ OBLASŤ", 21, 32, TextAnchor.MiddleCenter);
+            caption.color = Sea;
+            caption.fontStyle = FontStyle.Bold;
+            unlockTitle = Label("Area", unlockCard, "", 36, 48, TextAnchor.MiddleCenter);
+            unlockTitle.fontStyle = FontStyle.Bold;
+            unlockInfo = Label("Terms", unlockCard, "", 24, 78, TextAnchor.MiddleCenter);
+            var row = CenteredRow("Actions", unlockCard, 56);
+            row.GetComponent<HorizontalLayoutGroup>().spacing = 16;
+            ActionButton("Defer", row, "Späť na ostrov", 270, Ink).onClick.AddListener(() => ReturnRequested?.Invoke());
+            ActionButton("ViewPurchase", row, "Zobraziť nákup", 270, Sea).onClick.AddListener(() => {
+                if (!IsVisible || unlocked == null) return;
+                var building = unlocked;
+                ReturnRequested?.Invoke();
+                if (!IsVisible) Upgrades.Open(building);
+            });
+        }
+
+        void PrepareUnlock()
+        {
+            card.gameObject.SetActive(true);
+            unlockCard.gameObject.SetActive(false);
+            unlocked = null;
+            var resort = Upgrades != null ? Upgrades.GameState : null;
+            if (resort != null && resort.PrototypeUnlocks)
+            {
+                bool pool = resort.CompletedWaves == ResortGameState.PoolWave;
+                if (pool || resort.CompletedWaves == ResortGameState.BungalowWave)
+                {
+                    var site = Upgrades.FindBuilding(pool ? ResortBuilding.PoolId : ResortBuilding.BungalowId);
+                    if (site != null && site.Level == 0)
+                    {
+                        unlocked = site;
+                        unlockTitle.text = pool ? "Bazén" : "Bungalovy";
+                        int cost = pool ? resort.PoolPurchaseCost : resort.BungalowPurchaseCost;
+                        unlockInfo.text = (pool ? "Relax" : "Výhľad na oceán") +
+                            $"    +1 pracovník\nVýstavba za {cost.ToString("N0", Format)} mincí";
+                    }
+                }
+            }
+            continueButton.GetComponentInChildren<Text>().text = unlocked != null ? "Nová oblasť" : "Späť na ostrov";
         }
 
         static Button ActionButton(string name, Transform parent, string title, float width, Color color)
@@ -179,20 +241,17 @@ namespace ParadiseTycoon.WaveResults
         void ShowSuggestion(WaveResult result)
         {
             recommended = null;
-            foreach (var service in result.ServicesByImpact)
+            var service = result.LongestQueue;
+            var building = service != null && Upgrades != null ? Upgrades.FindBuilding(service.ServiceId) : null;
+            if (building != null && building.CurrentService != null && building.Level < building.MaxLevel)
             {
-                if (Upgrades == null || service.LostSatisfactionPoints <= .000001) break;
-                if (service.AverageWaitSeconds <= 0) continue;
-                var building = Upgrades.FindBuilding(service.Stats.ServiceId);
-                if (building == null || building.CurrentService == null || building.Level >= building.MaxLevel) continue;
-
                 recommended = building;
                 var next = building.GetLevel(building.Level + 1);
                 int missing = next.Cost - Upgrades.GameState.Coins;
-                suggestion.text = $"{building.DisplayName} – priemerné čakanie {service.AverageWaitSeconds.ToString("0.#", Format)} s\n" +
+                string duration = service.QueueSeconds < .1 ? "< 0,1" : service.QueueSeconds.ToString("0.#", Format);
+                suggestion.text = $"{building.DisplayName} – rad trval {duration} s\n" +
                     $"Vylepšenie zvýši kapacitu z {building.CurrentService.Capacity} na {next.Capacity} za {next.Cost.ToString("N0", Format)} mincí." +
                     (missing > 0 ? $" Chýba ti {missing.ToString("N0", Format)}." : "");
-                break;
             }
             suggestion.gameObject.SetActive(recommended != null);
             detail.gameObject.SetActive(recommended != null);
@@ -223,6 +282,7 @@ namespace ParadiseTycoon.WaveResults
             }
             explanation.text = shown == 0 ? "Žiadna služba neznížila hodnotenie. Výborná obsluha!" :
                 "Najväčší vplyv na pokles spokojnosti mali:" + Environment.NewLine + text;
+            PrepareUnlock();
             ShowSuggestion(result);
             overlay.SetActive(true);
             UpdateLayout();
@@ -246,6 +306,7 @@ namespace ParadiseTycoon.WaveResults
             safeArea.anchorMax = new Vector2(lastSafeArea.xMax / width, lastSafeArea.yMax / height);
             safeArea.offsetMin = safeArea.offsetMax = Vector2.zero;
             Canvas.ForceUpdateCanvases();
+            unlockCard.sizeDelta = new Vector2(Mathf.Min(680, safeArea.rect.width - 32), 320);
             card.sizeDelta = new Vector2(Mathf.Min(850, Mathf.Max(320, safeArea.rect.width - 32)),
                 Mathf.Min(recommended != null ? 620 : 550, Mathf.Max(400, safeArea.rect.height - 32)));
             Canvas.ForceUpdateCanvases();

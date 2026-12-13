@@ -49,7 +49,7 @@ namespace ParadiseTycoon.WaveResults
             {
                 if (pending != null && !StringComparer.Ordinal.Equals(pending.WaveId, waveId))
                     throw new InvalidOperationException("A previous wave result is still pending.");
-                pending = GuestWaveSummaryAdapter.Create(waveId, requests, serviceName);
+                pending = GuestWaveSummaryAdapter.Create(waveId, requests, serviceName, guestService.GetQueueSeconds);
                 if (isActiveAndEnabled) RetryPendingResult();
             }
             catch (Exception exception)
