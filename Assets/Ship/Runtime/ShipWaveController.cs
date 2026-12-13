@@ -30,6 +30,9 @@ namespace ParadiseTycoon.Ship
         [SerializeField, Min(1)] int minGuests = 3;
         [SerializeField, Min(1)] int maxGuests = 6;
         [SerializeField, Min(1)] int maxRequestsPerGuest = 2;
+        [Tooltip("Prototype (SCRUM-195): ships follow the wave table below instead of random sizes. After the last row the finale repeats.")]
+        [SerializeField] bool scriptedWaves = true;
+        [SerializeField] ScriptedWave[] waves = ScriptedWave.PrototypeTable();
 
         ShipOfferGenerator generator;
         PauseMenuController pauseMenu;
@@ -85,6 +88,9 @@ namespace ParadiseTycoon.Ship
         internal BuildingUpgradeController Upgrades => upgrades;
         internal IReadOnlyList<ResortBuilding> Buildings => buildings;
         internal IReadOnlyCollection<string> AvailableServiceIds => AvailableServices();
+        /// <summary>Number of scripted waves in the prototype, or 0 when ships are random (MVP or table switched off).</summary>
+        public int ScriptedWaveCount => scriptedWaves && waves is { Length: > 0 } && SavedProgress?.PrototypeUnlocks == true
+            ? waves.Length : 0;
 
         void Start()
         {
@@ -242,7 +248,8 @@ namespace ParadiseTycoon.Ship
             if (State != ShipWaveState.Running || CurrentOffer == null || waveId != CurrentOffer.WaveId) return;
             var finished = CurrentOffer;
             Play(CompletionSound?.Invoke(waveId, results) ?? completedClip);
-            Status("Vlna dokončená!");
+            int finishedWave = WaveNumber - 1;
+            Status(finishedWave == ScriptedWaveCount ? "Finálna vlna prototypu dokončená!" : "Vlna dokončená!");
             Leave();
             WaveFinished?.Invoke(finished, results);
         }
@@ -281,11 +288,14 @@ namespace ParadiseTycoon.Ship
             }
             else if (progress?.FirstBungalowWavePending == true && services.Contains(ResortBuilding.BungalowId))
                 IntroducedServiceId = ResortBuilding.BungalowId;
-            CurrentOffer = IntroducedServiceId != null
+            int scripted = ScriptedWaveCount;
+            // The prototype follows the wave table; a rejected ship brings the same wave with other guests.
+            CurrentOffer = scripted > 0
+                ? generator.FromScript(waves[Math.Min(WaveNumber, scripted) - 1], services, WaveNumber, IntroducedServiceId)
+                : null;
+            CurrentOffer ??= IntroducedServiceId != null
                 ? generator.NextIntroduction(services, IntroducedServiceId, WaveNumber)
-                : progress?.PrototypeUnlocks == true && WaveNumber == 1 && CurrentOffer == null &&
-                  services.Contains("beach_bar") && services.Contains("hotel") && services.Contains("restaurant")
-                    ? OpeningOffer() : generator.Next(services, WaveNumber);
+                : generator.Next(services, WaveNumber);
             if (CurrentOffer == null)
             {
                 State = ShipWaveState.WaitingForServices;
@@ -297,17 +307,6 @@ namespace ParadiseTycoon.Ship
                 panel.Show(CurrentOffer, DisplayName, IntroducedServiceId);
             }
             OfferChanged?.Invoke(CurrentOffer);
-        }
-
-        // A reproducible first offer makes the unstaffed bar a visible decision in the prototype.
-        // Rejection returns to the regular generator. Restores always use the accepted passenger list.
-        static ShipOffer OpeningOffer()
-        {
-            string id = ShipOfferGenerator.WaveId(1);
-            var ids = Enumerable.Range(1, 16).Select(n => $"{id}-guest-{n}").ToArray();
-            var requests = Enumerable.Range(0, ids.Length).Select(n => (IReadOnlyList<string>)(n % 2 == 0
-                ? new[] { "beach_bar" } : new[] { "beach_bar", n % 4 == 1 ? "hotel" : "restaurant" })).ToArray();
-            return new ShipOffer(id, ids, requests);
         }
 
         ResortGameState SavedProgress => upgrades != null ? upgrades.GameState : null;

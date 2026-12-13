@@ -90,7 +90,9 @@ namespace ParadiseTycoon.GameState.Editor
                 var group = Enumerable.Range(1, 28).Select(n => new AcceptedGuest {
                     guestId = "guest-" + n, serviceIds = new[] { "hotel" }
                 }).ToArray();
-                Assert.That(ships.CurrentOffer.GuestCount, Is.EqualTo(16));
+                // SCRUM-195: the first ship is wave 1 of the prototype table.
+                Assert.That(ships.CurrentOffer.RequestCount, Is.EqualTo(22));
+                Assert.That(ships.CurrentOffer.GuestCount, Is.EqualTo(12));
                 Assert.That(guests.TryStartWave("workers", group), Is.True);
                 for (int step = 0; step < 300 && !Status("Preťažené"); step++) guests.SendMessage("Advance", .25f);
                 Assert.That(Status("Preťažené"), Is.True);

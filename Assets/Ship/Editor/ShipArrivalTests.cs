@@ -135,6 +135,7 @@ namespace ParadiseTycoon.Ship.Editor
                 Hud = Find<ParadiseTycoon.Hud.ResortHud>();
                 var settings = new SerializedObject(Ships);
                 settings.FindProperty("seed").intValue = 31;
+                settings.FindProperty("scriptedWaves").boolValue = false;
                 settings.FindProperty("minGuests").intValue = Guests;
                 settings.FindProperty("maxGuests").intValue = Guests;
                 if (Services != null)
@@ -172,8 +173,6 @@ namespace ParadiseTycoon.Ship.Editor
 
             public IEnumerator AcceptAndDock()
             {
-                // The prototype opens with a fixed 16-guest ship; rejecting it returns to the seeded generator.
-                if (Ships.WaveNumber == 1) Assert.That(Ships.Reject(), Is.True);
                 Assert.That(Ships.CurrentOffer.GuestCount, Is.EqualTo(Guests));
                 Assert.That(Ships.Accept(), Is.True);
                 Boat.Complete();
