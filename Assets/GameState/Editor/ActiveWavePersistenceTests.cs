@@ -7,11 +7,13 @@ using ParadiseTycoon.Buildings;
 using ParadiseTycoon.Guests;
 using ParadiseTycoon.Ship;
 using ParadiseTycoon.WaveResults;
+using TMPro;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.TestTools;
+using UnityEngine.UI;
 
 namespace ParadiseTycoon.GameState.Editor
 {
@@ -30,6 +32,11 @@ namespace ParadiseTycoon.GameState.Editor
             ShipWaveController ships = null;
             ShipVisual boat = null;
             GuestServiceController guests = null;
+            BuildingUpgradeController upgrades = null;
+            BuildingUpgradePanel panel = null;
+            ResortBuilding hotel = null;
+            Button Boost() => panel.GetComponentsInChildren<Button>(true).Single(button => button.name == "Boost");
+            string Label(string name) => panel.GetComponentsInChildren<TMP_Text>(true).Single(label => label.name == name).text;
             float previousTimeScale = Time.timeScale;
 
             void BindBeforeStart(Scene loaded, LoadSceneMode mode)
@@ -39,18 +46,22 @@ namespace ParadiseTycoon.GameState.Editor
                 var roots = scene.GetRootGameObjects();
                 T Find<T>() where T : Component => roots.SelectMany(root => root.GetComponentsInChildren<T>(true)).Single();
                 var buildings = roots.SelectMany(root => root.GetComponentsInChildren<ResortBuilding>(true)).ToArray();
-                state = new ResortGameState(directory, buildings, 10000, new ResortEconomySettings());
-                Find<BuildingUpgradeController>().BindState(state);
+                state = new ResortGameState(directory, buildings, 10000, new ResortEconomySettings { startingEnergy = 6 });
+                upgrades = Find<BuildingUpgradeController>();
+                upgrades.BindState(state);
+                panel = Find<BuildingUpgradePanel>();
+                hotel = buildings.Single(b => b.BuildingId == "hotel");
                 ships = Find<ShipWaveController>();
                 boat = Find<ShipVisual>();
                 guests = Find<GuestServiceController>();
+                guests.ServiceSpeedMultiplier = _ => 1.25f;
 
                 // Send an oversized group to one station so some guests have to wait.
                 var offerSettings = new SerializedObject(ships);
                 offerSettings.FindProperty("seed").intValue = 17;
                 var services = offerSettings.FindProperty("buildings");
                 services.arraySize = 1;
-                services.GetArrayElementAtIndex(0).objectReferenceValue = buildings.Single(b => b.BuildingId == "hotel");
+                services.GetArrayElementAtIndex(0).objectReferenceValue = hotel;
                 offerSettings.FindProperty("minGuests").intValue = 14;
                 offerSettings.FindProperty("maxGuests").intValue = 14;
                 offerSettings.ApplyModifiedPropertiesWithoutUndo();
@@ -94,6 +105,28 @@ namespace ParadiseTycoon.GameState.Editor
                 Assert.That(HasWaitingGuest(), Is.True);
                 Assert.That(guests.CaptureRequests().Any(r => r.State == GuestRequestState.InService), Is.True);
 
+                upgrades.SendMessage("Open", hotel);
+                Assert.That(Label("CurrentHeading"), Does.Contain("+25 %"));
+                Assert.That(Label("Current"), Does.Contain("4,8 s"));
+                Assert.That(Label("Price"), Does.Contain("Cena 3"));
+                Assert.That(Boost().interactable, Is.True);
+                Boost().onClick.Invoke();
+                Boost().onClick.Invoke();
+                Assert.That(state.Energy, Is.EqualTo(3), "Two taps must only charge once.");
+                Assert.That(Boost().interactable, Is.False);
+                Assert.That(Label("Current"), Does.Contain("2,4 s"));
+                Assert.That(Label("Next"), Does.Contain("15 s"));
+                var others = scene.GetRootGameObjects().SelectMany(root => root.GetComponentsInChildren<ResortBuilding>())
+                    .Where(b => b != hotel && b.CurrentService != null).ToArray();
+                upgrades.SendMessage("Open", others[0]);
+                Assert.That(Boost().interactable, Is.True, "Each service has its own effect.");
+                Boost().onClick.Invoke();
+                Assert.That(state.Energy, Is.Zero);
+                upgrades.SendMessage("Open", others[1]);
+                Assert.That(Boost().interactable, Is.False);
+                Assert.That(Label("Feedback"), Does.Contain("Chýbajúca energia: 3"));
+                guests.SendMessage("Advance", .25f);
+
                 ships.SendMessage("OnApplicationPause", true);
                 string pausedSave = File.ReadAllText(savePath);
                 guests.SendMessage("Advance", 60f);
@@ -115,7 +148,33 @@ namespace ParadiseTycoon.GameState.Editor
                 // Identical progress includes each position, the queue order, wait times and unfinished service.
                 Assert.That(File.ReadAllText(savePath), Is.EqualTo(pausedSave));
 
+                upgrades.SendMessage("Open", hotel);
+                Assert.That(state.Energy, Is.Zero);
+                Assert.That(Boost().interactable, Is.False);
+                Assert.That(Label("Next"), Does.Contain("15 s"));
                 Time.timeScale = 1;
+                var serving = guests.CaptureRequests().Where(r => r.State == GuestRequestState.InService)
+                    .Select(r => r.GuestId).ToArray();
+                Assert.That(serving, Is.Not.Empty);
+                guests.SendMessage("Advance", 2.25f);
+                Assert.That(guests.CaptureRequests().Where(r => serving.Contains(r.GuestId))
+                    .All(r => r.State == GuestRequestState.Completed), Is.True, "Hotel requests take 2.4 s at 2× speed.");
+                // Keep guests on their return route so the wave outlasts the boost on this small map.
+                var guestSettings = new SerializedObject(guests);
+                var walkSpeed = guestSettings.FindProperty("walkSpeed");
+                float normalSpeed = walkSpeed.floatValue;
+                walkSpeed.floatValue = .1f;
+                guestSettings.ApplyModifiedPropertiesWithoutUndo();
+                guests.SendMessage("Advance", 12.25f);
+                upgrades.SendMessage("Open", hotel);
+                Assert.That(Label("Next"), Does.Contain("1 s"));
+                guests.SendMessage("Advance", .25f);
+                upgrades.SendMessage("Open", hotel);
+                Assert.That(Label("Current"), Does.Contain("4,8 s"));
+                Assert.That(Label("Next"), Does.Contain("skončilo"));
+                Assert.That(Boost().interactable, Is.False);
+                walkSpeed.floatValue = normalSpeed;
+                guestSettings.ApplyModifiedPropertiesWithoutUndo();
                 for (int step = 0; step < 300 && guests.IsRunning; step++)
                     guests.SendMessage("Advance", 1f);
                 Assert.That(guests.IsRunning, Is.False);

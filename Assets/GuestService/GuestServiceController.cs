@@ -91,6 +91,31 @@ namespace ParadiseTycoon.Guests
         internal bool ApplicationSuspended { get; set; }
         // Optional multiplier supplied by shared game state (e.g. manager bonus).
         public Func<string, float> ServiceSpeedMultiplier { get; set; }
+
+        void Awake()
+        {
+            if (upgrades != null) upgrades.GuestService = this;
+        }
+
+        internal float ManagerSpeed(string buildingId)
+        {
+            float speed = ServiceSpeedMultiplier?.Invoke(buildingId) ?? 1;
+            return float.IsFinite(speed) && speed > 0 ? speed : 1;
+        }
+
+        internal bool CanBoost(ResortBuilding building)
+        {
+            if (!IsRunning || finalRequests != null || waveState == null || !waveState.SavedWave.HasValue ||
+                building.CurrentService == null) return false;
+            foreach (var station in stations)
+                if (station.building == building) return true;
+            return false;
+        }
+
+        internal bool TryBoost(ResortBuilding building) =>
+            !ApplicationSuspended && Time.timeScale > 0 && CanBoost(building) &&
+            waveState.TryBoost(WaveId, building.BuildingId, CaptureProgress());
+
         // A rewards system can supply the rated payout before the wave is settled.
         public Func<string, IReadOnlyList<GuestRequestResult>, int> CalculateWaveReward { get; set; }
         public Func<string, IReadOnlyList<GuestRequestResult>, int> CalculateWaveReputation { get; set; }
@@ -188,12 +213,14 @@ namespace ParadiseTycoon.Guests
                 foreach (var guest in station.waiting) guest.requests[guest.index].wait += seconds;
                 var level = station.building.CurrentService;
                 if (level == null) continue;
-                float speed = ServiceSpeedMultiplier?.Invoke(station.building.BuildingId) ?? 1;
-                if (!float.IsFinite(speed) || speed <= 0) speed = 1;
+                string id = station.building.BuildingId;
+                float boosted = Mathf.Min(seconds, waveState?.GetBoost(id)?.secondsLeft ?? 0);
+                // Only the part of this step before expiry receives the extra speed.
+                float work = (seconds + boosted * (ServiceBoost.Multiplier - 1)) * ManagerSpeed(id) / level.SecondsPerRequest;
                 for (int i = station.serving.Count - 1; i >= 0; i--)
                 {
                     var guest = station.serving[i];
-                    guest.work += seconds * speed / level.SecondsPerRequest;
+                    guest.work += work;
                     if (guest.work < 1) continue;
                     station.serving.RemoveAt(i);
                     guest.requests[guest.index++].state = GuestRequestState.Completed;
@@ -204,6 +231,7 @@ namespace ParadiseTycoon.Guests
                 Admit(station, level.Capacity);
             }
 
+            waveState?.AdvanceBoosts(seconds);
             foreach (var guest in guests)
             {
                 if (guest.returned || guest.route == null) continue;

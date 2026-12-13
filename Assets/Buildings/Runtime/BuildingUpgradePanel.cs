@@ -20,18 +20,26 @@ namespace ParadiseTycoon.Buildings
         [SerializeField] UnityEngine.UI.Button backdrop;
 
         HudIcon priceIcon;
+        TMP_Text currentHeading, nextHeading, boostLabel;
+        UnityEngine.UI.Button boost;
 
         static readonly CultureInfo Slovak = CultureInfo.GetCultureInfo("sk-SK");
 
-        internal void Bind(Action buyAction, Action closeAction)
+        internal void Bind(Action buyAction, Action boostAction, Action closeAction)
         {
             StyleComparison();
+            boost = Instantiate(buy, buy.transform.parent, false);
+            boost.name = "Boost";
+            boostLabel = boost.GetComponentInChildren<TMP_Text>(true);
+            boost.gameObject.SetActive(false);
+            boost.onClick.AddListener(() => boostAction());
             buy.onClick.AddListener(() => buyAction());
             close.onClick.AddListener(() => closeAction());
             backdrop.onClick.AddListener(() => closeAction());
         }
 
-        internal void Show(ResortBuilding building, IBuildingUpgradeState state, bool confirming, string message)
+        internal void Show(ResortBuilding building, IBuildingUpgradeState state, bool confirming, string message,
+            float managerSpeed, bool serviceRunning)
         {
             var currentService = building.CurrentService;
             var nextService = building.GetLevel(building.Level + 1);
@@ -44,13 +52,29 @@ namespace ParadiseTycoon.Buildings
             int missing = showPurchase ? Mathf.Max(0, cost - state.Coins) : 0;
 
             title.text = building.DisplayName;
+            bool wave = state.IsWaveActive && built && resort != null;
+            var effect = wave ? resort.GetBoost(building.BuildingId) : null;
+            float speed = managerSpeed * (effect?.secondsLeft > 0 ? ServiceBoost.Multiplier : 1);
+            currentHeading.text = built
+                ? $"AKTUÁLNY STAV     Manažér {(100 * (managerSpeed - 1)).ToString("+0.#;-0.#;0", Slovak)} %"
+                : "AKTUÁLNY STAV";
             current.text = built
-                ? $"Úroveň {building.Level}    {Service(currentService)}"
+                ? $"Úroveň {building.Level}    {Service(currentService, speed)}"
                 : poolSite ? $"Stavenisko    Reputácia {resort.Reputation} / {resort.PoolReputationThreshold}" : "Stavenisko";
+            boost.gameObject.SetActive(wave);
+            if (wave)
+            {
+                buy.interactable = false;
+                buy.gameObject.SetActive(false);
+                ShowBoost(currentService, managerSpeed, effect, resort.Energy, serviceRunning, message);
+                gameObject.SetActive(true);
+                return;
+            }
+            nextHeading.text = "PO VYLEPŠENÍ";
             next.text = reputationMissing > 0
                 ? $"Chýbajúca reputácia: {reputationMissing.ToString("N0", Slovak)}"
                 : showPurchase
-                ? $"Úroveň {building.Level + 1}    {Service(nextService)}"
+                ? $"Úroveň {building.Level + 1}    {Service(nextService, managerSpeed)}"
                 : built ? "Maximálna úroveň" : "Vylepšenia budú dostupné po postavení budovy.";
             price.text = showPurchase
                 ? $"Cena {cost.ToString("N0", Slovak)}"
@@ -67,53 +91,72 @@ namespace ParadiseTycoon.Buildings
             gameObject.SetActive(true);
         }
 
+        void ShowBoost(BuildingLevel level, float managerSpeed, ServiceBoost? effect, int energy, bool running, string message)
+        {
+            int remaining = Mathf.CeilToInt(effect?.secondsLeft ?? 0);
+            bool active = remaining > 0;
+            int missing = ServiceBoost.Cost - energy;
+            nextHeading.text = active ? "AKTÍVNE ZRÝCHLENIE" : "ZRÝCHLENIE";
+            next.text = active ? $"{ServiceBoost.Multiplier}× rýchlosť    Zostáva {remaining} s"
+                : effect.HasValue ? "Zrýchlenie skončilo"
+                : $"{TimePerRequest(level, managerSpeed * ServiceBoost.Multiplier)}    na {ServiceBoost.Duration} s";
+            price.text = effect.HasValue ? $"Energia {energy}" : $"Cena {ServiceBoost.Cost}    Máš {energy}";
+            UpdatePriceIcon(true, HudIcon.Shape.Energy);
+            feedback.text = !effect.HasValue && missing > 0 ? $"Chýbajúca energia: {missing}. Vlna pokračuje."
+                : !effect.HasValue && running && !string.IsNullOrEmpty(message) ? message
+                : "Vylepšenia sú dostupné medzi vlnami.";
+            boost.interactable = running && !effect.HasValue && missing <= 0;
+            boostLabel.text = active ? "Zrýchlenie aktívne"
+                : effect.HasValue ? "Použité v tejto vlne"
+                : !running ? "Čaká sa na obsluhu"
+                : missing > 0 ? "Nedostatok energie" : $"Zrýchliť {ServiceBoost.Multiplier}×";
+        }
+
         void StyleComparison()
         {
             var muted = new Color(.72f, .80f, .86f);
             var improved = new Color(.55f, .94f, .74f);
             current.color = muted;
+            current.enableAutoSizing = true;
+            current.fontSizeMin = 18;
+            current.fontSizeMax = 23;
             next.color = improved;
             next.fontStyle = FontStyles.Bold;
             next.enableAutoSizing = true;
             next.fontSizeMin = 20;
             next.fontSizeMax = 23;
-            var currentHeading = current.transform.parent.Find("CurrentHeading")?.GetComponent<TMP_Text>();
-            var nextHeading = next.transform.parent.Find("NextHeading")?.GetComponent<TMP_Text>();
-            if (currentHeading != null)
-            {
-                currentHeading.text = "AKTUÁLNY STAV";
-                currentHeading.color = muted;
-                currentHeading.fontStyle = FontStyles.Bold;
-            }
-            if (nextHeading != null)
-            {
-                nextHeading.text = "PO VYLEPŠENÍ";
-                nextHeading.color = improved;
-                nextHeading.fontStyle = FontStyles.Bold;
-            }
+            currentHeading = current.transform.parent.Find("CurrentHeading").GetComponent<TMP_Text>();
+            nextHeading = next.transform.parent.Find("NextHeading").GetComponent<TMP_Text>();
+            currentHeading.color = muted;
+            currentHeading.fontStyle = FontStyles.Bold;
+            nextHeading.color = improved;
+            nextHeading.fontStyle = FontStyles.Bold;
         }
 
-        void UpdatePriceIcon(bool visible)
+        void UpdatePriceIcon(bool visible, HudIcon.Shape shape = HudIcon.Shape.Coin)
         {
             if (priceIcon == null)
             {
                 var icon = new GameObject("PriceCoin", typeof(RectTransform), typeof(CanvasRenderer));
                 icon.transform.SetParent(price.transform, false);
                 priceIcon = icon.AddComponent<HudIcon>();
-                priceIcon.SetShape(HudIcon.Shape.Coin);
-                priceIcon.color = new Color(1f, .75f, .29f);
                 priceIcon.raycastTarget = false;
                 priceIcon.rectTransform.anchorMin = priceIcon.rectTransform.anchorMax = new Vector2(0, .5f);
                 priceIcon.rectTransform.sizeDelta = new Vector2(26, 26);
             }
             priceIcon.gameObject.SetActive(visible);
             if (visible)
+            {
+                priceIcon.SetShape(shape);
+                priceIcon.color = shape == HudIcon.Shape.Energy ? new Color(.36f, .88f, 1f) : new Color(1f, .75f, .29f);
                 priceIcon.rectTransform.anchoredPosition = new Vector2(price.GetPreferredValues(price.text).x + 21, 0);
+            }
         }
 
-        static string Service(BuildingLevel level)
-        {
-            return $"Kapacita {level.Capacity}    {level.SecondsPerRequest.ToString("0.##", Slovak)} s / požiadavka";
-        }
+        static string Service(BuildingLevel level, float speed) =>
+            $"Kapacita {level.Capacity}    {TimePerRequest(level, speed)}";
+
+        static string TimePerRequest(BuildingLevel level, float speed) =>
+            $"{(level.SecondsPerRequest / speed).ToString("0.##", Slovak)} s / požiadavka";
     }
 }
