@@ -39,6 +39,8 @@ namespace ParadiseTycoon.GameState
         {
             public int version, coins = -1, energy = -1, maxEnergy = -1, gems = -1;
             public int reputation;
+            public string energyRewardWaveId;
+            public int energyReward;
             public float managerSpeedBonus = -1;
             public bool firstPoolWavePending;
             public bool firstBungalowWavePending;
@@ -62,6 +64,8 @@ namespace ParadiseTycoon.GameState
 
         public event Action Changed;
         public int Coins => current.coins;
+        public EnergyRules EnergySettings { get; }
+        public int GrantedEnergy(string waveId) => current.energyRewardWaveId == waveId ? current.energyReward : 0;
         public int Energy => current.energy;
         public int MaxEnergy => current.maxEnergy;
         public int Gems => current.gems;
@@ -119,7 +123,9 @@ namespace ParadiseTycoon.GameState
                 PoolReputationThreshold = Math.Max(1, progression.poolReputationRequired);
                 PoolPurchaseCost = Math.Max(1, progression.poolPrice);
             }
-            int maximumEnergy = Math.Max(1, settings.maxEnergy);
+            EnergySettings = (progression != null ? progression.energy : new EnergyRules { limit = settings.maxEnergy })?.ValidatedCopy()
+                ?? new EnergyRules();
+            int maximumEnergy = EnergySettings.limit;
             float managerBonus = progression != null ? progression.managerSpeedBonus : 0f;
             initial = new Snapshot
             {
@@ -248,7 +254,7 @@ namespace ParadiseTycoon.GameState
                 foreach (var boost in wave.boosts)
                     if (string.IsNullOrEmpty(boost.buildingId) || !catalog.ContainsKey(boost.buildingId) ||
                         !ids.Add(boost.buildingId) || !float.IsFinite(boost.secondsLeft) ||
-                        boost.secondsLeft < 0 || boost.secondsLeft > ServiceBoost.Duration) return false;
+                        boost.secondsLeft < 0 || boost.secondsLeft > EnergySettings.duration) return false;
                 ids.Clear();
             }
             foreach (var passenger in wave.passengers)
@@ -332,14 +338,17 @@ namespace ParadiseTycoon.GameState
         }
 
         /// <summary>Persists the payout and its stable wave ID in one checkpoint. A failed write can be retried.</summary>
-        public bool TryCompleteWave(string waveId, int rewardCoins, int rewardReputation = 0)
+        public bool TryCompleteWave(string waveId, int rewardCoins, int rewardReputation = 0, int rewardEnergy = 0)
         {
             if (ActiveWaveId == null || waveId != ActiveWaveId || rewardCoins < 0 || rewardCoins > int.MaxValue - Coins ||
-                rewardReputation < 0 || rewardReputation > int.MaxValue - Reputation)
+                rewardReputation < 0 || rewardReputation > int.MaxValue - Reputation || rewardEnergy < 0)
                 return false;
             var next = current.Copy();
             next.coins += rewardCoins;
             next.reputation += rewardReputation;
+            next.energyReward = Math.Min(rewardEnergy, MaxEnergy - Energy);
+            next.energyRewardWaveId = waveId;
+            next.energy += next.energyReward;
             next.activeWave = default;
             Array.Resize(ref next.completedWaveIds, CompletedWaves + 1);
             next.completedWaveIds[CompletedWaves] = waveId;
@@ -357,18 +366,18 @@ namespace ParadiseTycoon.GameState
         internal bool TryBoost(string waveId, string buildingId, GuestProgress[] guests, ServiceQueueTime[] queueTimes)
         {
             if (waveId == null || waveId != ActiveWaveId || current.activeWave.waveId != waveId ||
-                Energy < ServiceBoost.Cost || GetBuildingLevel(buildingId, 0) <= 0 ||
+                Energy < EnergySettings.cost || GetBuildingLevel(buildingId, 0) <= 0 ||
                 GetBoost(buildingId).HasValue || guests == null || guests.Length == 0) return false;
 
             // Checkpoint the debit, effect and current guest positions together, even on an abrupt exit.
             var next = current.Copy();
-            next.energy -= ServiceBoost.Cost;
+            next.energy -= EnergySettings.cost;
             next.activeWave.arrivalProgress = 1;
             next.activeWave.guests = guests;
             next.activeWave.queueTimes = queueTimes;
             int count = next.activeWave.boosts?.Length ?? 0;
             Array.Resize(ref next.activeWave.boosts, count + 1);
-            next.activeWave.boosts[count] = new ServiceBoost { buildingId = buildingId, secondsLeft = ServiceBoost.Duration };
+            next.activeWave.boosts[count] = new ServiceBoost { buildingId = buildingId, secondsLeft = EnergySettings.duration };
             return IsValidActiveWave(next.activeWave, next.completedWaveIds) && Commit(next);
         }
 

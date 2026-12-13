@@ -9,6 +9,42 @@ using UnityEngine.Rendering;
 
 namespace ParadiseTycoon.Guests
 {
+    public enum ServiceQueueState { Normal, Overloaded, Recovering }
+
+    public sealed class ServiceQueueTracker
+    {
+        public double DurationSeconds { get; private set; }
+        public ServiceQueueState State { get; private set; }
+        int previousCount;
+
+        public void Observe(int count, int threshold)
+        {
+            if (count == 0) State = ServiceQueueState.Normal;
+            else if (count >= threshold && (State != ServiceQueueState.Recovering || count > previousCount))
+                State = ServiceQueueState.Overloaded;
+            previousCount = count;
+        }
+
+        public void Advance(float seconds, int waiting)
+        {
+            if (waiting > 0 && float.IsFinite(seconds) && seconds > 0) DurationSeconds += seconds;
+        }
+
+        public void WorkerArrived()
+        {
+            if (State == ServiceQueueState.Overloaded) State = ServiceQueueState.Recovering;
+        }
+
+        public void Restore(double seconds, ServiceQueueState state, int waiting = 0)
+        {
+            if (!double.IsFinite(seconds) || seconds < 0 || !Enum.IsDefined(typeof(ServiceQueueState), state))
+                throw new ArgumentOutOfRangeException(nameof(seconds));
+            DurationSeconds = seconds;
+            previousCount = waiting;
+            State = state;
+        }
+    }
+
     public enum GuestRequestState { Pending, Walking, Waiting, InService, Completed }
 
     [Serializable]
@@ -24,14 +60,19 @@ namespace ParadiseTycoon.Guests
         public readonly int RequestIndex;
         public readonly GuestRequestState State;
         public readonly float WaitSeconds;
+        public readonly double QueueDurationSeconds;
 
         internal GuestRequestResult(string guestId, string serviceId, int index, GuestRequestState state, float wait)
+            : this(guestId, serviceId, index, state, wait, 0) { }
+
+        internal GuestRequestResult(string guestId, string serviceId, int index, GuestRequestState state, float wait, double queueDurationSeconds)
         {
             GuestId = guestId;
             ServiceId = serviceId;
             RequestIndex = index;
             State = state;
             WaitSeconds = wait;
+            QueueDurationSeconds = queueDurationSeconds;
         }
     }
 
@@ -46,9 +87,10 @@ namespace ParadiseTycoon.Guests
             [NonSerialized] public Queue<Guest> waiting = new();
             [NonSerialized] public List<Guest> serving = new();
             [NonSerialized] public int total, completed;
-            [NonSerialized] public float queueSeconds;
+
             [NonSerialized] public int shownCompleted = -1, shownTotal = -1;
-            [NonSerialized] public bool shownWarning, catchingUp, shownCatchingUp;
+            [NonSerialized] public ServiceQueueState shownState;
+            [NonSerialized] public ServiceQueueTracker queue = new();
             [NonSerialized] public Vector2[] approach;
         }
 
@@ -108,18 +150,13 @@ namespace ParadiseTycoon.Guests
             return float.IsFinite(speed) && speed > 0 ? speed : baseSpeed;
         }
 
-        internal void WorkerMoved(string from, string to)
-        {
-            if (!IsRunning) return;
-            foreach (var station in stations)
-                station.catchingUp = CatchingUpAfterMove(station, from, to);
-            Refresh();
-        }
+        internal void WorkerMoved(string from, string to) => NotifyWorkerMoved(from, to);
 
         bool CatchingUpAfterMove(Station station, string from, string to)
         {
             string id = station.building.BuildingId;
-            return id == to ? station.waiting.Count >= overloadThreshold : id != from && station.catchingUp;
+            return id == to ? station.waiting.Count >= overloadThreshold
+                : id != from && station.queue.State == ServiceQueueState.Recovering;
         }
 
         internal bool CanBoost(ResortBuilding building)
@@ -200,11 +237,7 @@ namespace ParadiseTycoon.Guests
                 return false;
             waveState = sharedState;
             foreach (var station in stations)
-            {
-                station.total = station.completed = 0;
-                station.queueSeconds = 0;
-                station.catchingUp = false;
-            }
+                { station.total = station.completed = 0; station.queue = new ServiceQueueTracker(); }
             return true;
         }
 
@@ -225,13 +258,13 @@ namespace ParadiseTycoon.Guests
         }
 
         public IReadOnlyList<GuestRequestResult> CaptureRequests() => guests.SelectMany(g =>
-            g.requests.Select((r, i) => new GuestRequestResult(g.id, r.station.building.BuildingId, i, r.state, r.wait))).ToArray();
+            g.requests.Select((r, i) => new GuestRequestResult(g.id, r.station.building.BuildingId, i, r.state, r.wait, r.station.queue.DurationSeconds))).ToArray();
 
         /// <summary>Time with a nonempty queue in this wave, regardless of how many guests waited.</summary>
         public float GetQueueSeconds(string buildingId)
         {
             foreach (var station in stations)
-                if (station.building.BuildingId == buildingId) return station.queueSeconds;
+                if (station.building.BuildingId == buildingId) return (float)station.queue.DurationSeconds;
             return 0;
         }
 
@@ -247,14 +280,14 @@ namespace ParadiseTycoon.Guests
             }
             foreach (var station in stations)
             {
-                if (station.waiting.Count != 0) station.queueSeconds += seconds;
+                station.queue.Advance(seconds, station.waiting.Count);
                 foreach (var guest in station.waiting) guest.requests[guest.index].wait += seconds;
                 var level = station.building.CurrentService;
                 if (level == null) continue;
                 string id = station.building.BuildingId;
                 float boosted = Mathf.Min(seconds, waveState?.GetBoost(id)?.secondsLeft ?? 0);
                 // Only the part of this step before expiry receives the extra speed.
-                float work = (seconds + boosted * (ServiceBoost.Multiplier - 1)) * ServiceSpeed(id) / level.SecondsPerRequest;
+                float work = (seconds + boosted * ((waveState?.EnergySettings.multiplier ?? 2) - 1)) * ServiceSpeed(id) / level.SecondsPerRequest;
                 for (int i = station.serving.Count - 1; i >= 0; i--)
                 {
                     var guest = station.serving[i];
@@ -319,7 +352,7 @@ namespace ParadiseTycoon.Guests
                         pendingReputation = reputation;
                     }
                 }
-                if (!pendingReward.HasValue || !waveState.TryCompleteWave(WaveId, pendingReward.Value, pendingReputation))
+                if (!pendingReward.HasValue || !waveState.TryCompleteWave(WaveId, pendingReward.Value, pendingReputation, waveState.EnergySettings.waveReward))
                 {
                     // Keep the wave and its results available until the entire checkpoint can be written.
                     nextSettlementAttempt = Time.realtimeSinceStartupAsDouble + 2;
@@ -435,6 +468,23 @@ namespace ParadiseTycoon.Guests
             SetFrame(guest.sprite, walkFrames[guest.direction * 8 + (int)guest.animation % 8]);
         }
 
+        public void NotifyWorkerMoved(string sourceBuildingId, string targetBuildingId)
+        {
+            if (!IsRunning || waveState?.WorkerAllocationEnabled != true || ApplicationSuspended || Time.timeScale <= 0 ||
+                sourceBuildingId == targetBuildingId) return;
+            var target = stations.FirstOrDefault(s => s.building.BuildingId == targetBuildingId);
+            if (target == null) return;
+            var source = stations.FirstOrDefault(s => s.building.BuildingId == sourceBuildingId);
+            if (source != null)
+            {
+                source.queue.Restore(source.queue.DurationSeconds, ServiceQueueState.Normal, source.waiting.Count);
+                source.queue.Observe(source.waiting.Count, overloadThreshold);
+            }
+            target.queue.Observe(target.waiting.Count, overloadThreshold);
+            target.queue.WorkerArrived();
+            Refresh();
+        }
+
         void Refresh()
         {
             int visible = 0;
@@ -445,19 +495,20 @@ namespace ParadiseTycoon.Guests
                 if (row.gameObject.activeSelf != hasRequests) row.gameObject.SetActive(hasRequests);
                 if (!hasRequests) continue;
                 row.anchoredPosition = new Vector2(0, -34 - 21 * visible++);
-                if (station.waiting.Count == 0) station.catchingUp = false;
-                bool warning = !station.catchingUp && station.waiting.Count >= overloadThreshold;
+                station.queue.Observe(station.waiting.Count, overloadThreshold);
+                var state = station.queue.State;
                 if (station.shownTotal == station.total && station.shownCompleted == station.completed &&
-                    station.shownWarning == warning && station.shownCatchingUp == station.catchingUp) continue;
+                    station.shownState == state) continue;
                 station.shownTotal = station.total;
                 station.shownCompleted = station.completed;
-                station.shownWarning = warning;
-                station.shownCatchingUp = station.catchingUp;
-                string status = station.catchingUp ? "Dobieha" : warning ? "Preťažené" : "V poriadku";
+                station.shownState = state;
+                string status = state == ServiceQueueState.Overloaded ? "Preťažené" :
+                    state == ServiceQueueState.Recovering ? "Dobieha" : "V poriadku";
                 station.label.enableAutoSizing = true;
                 station.label.fontSizeMin = 12;
                 station.label.text = $"{station.completed}/{station.total}  {status}";
-                station.label.color = warning ? new Color(1,.75f,.32f) : station.catchingUp ? new Color(.46f, 1, .82f) : Color.white;
+                station.label.color = state == ServiceQueueState.Overloaded ? new Color(1,.75f,.32f) :
+                    state == ServiceQueueState.Recovering ? new Color(.5f,1,.7f) : Color.white;
             }
             ((RectTransform)progressPanel.transform).SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, 45 + 21 * visible);
         }

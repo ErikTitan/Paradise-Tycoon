@@ -29,7 +29,7 @@ namespace ParadiseTycoon.Ship
         internal void Show(ShipOffer offer, Func<string, string> displayName, string newServiceId = null)
         {
             title.text = "Prichádza loď";
-            summary.text = $"Hostia: {offer.GuestCount}   •   Požiadavky: {offer.RequestCount}";
+            summary.text = $"Hostia: {offer.GuestCount}    Požiadavky: {offer.RequestCount}";
             var text = new StringBuilder();
             foreach (var service in offer.RequestsPerService)
             {
