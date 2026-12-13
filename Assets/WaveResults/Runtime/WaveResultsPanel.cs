@@ -1,6 +1,7 @@
 using System;
 using System.Globalization;
 using System.Text;
+using ParadiseTycoon.Buildings;
 using ParadiseTycoon.Hud;
 using ParadiseTycoon.Scrum104;
 using UnityEngine;
@@ -17,6 +18,10 @@ namespace ParadiseTycoon.WaveResults
         RectTransform safeArea, card;
         GameObject overlay;
         Text satisfaction, completed, reward, reputation, progression, explanation;
+        Text suggestion;
+        Button detail;
+        ResortBuilding recommended;
+        internal BuildingUpgradeController Upgrades { get; set; }
         public Func<string> ProgressionText { get; set; }
         Rect lastSafeArea;
         Vector2Int lastScreen;
@@ -135,21 +140,62 @@ namespace ParadiseTycoon.WaveResults
             fit.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
             scrollRect.viewport = viewport;
             scrollRect.content = content;
+            suggestion = Label("UpgradeSuggestion", card, "", 21, 60, TextAnchor.MiddleCenter);
+            suggestion.color = Sea;
+            suggestion.resizeTextForBestFit = true;
+            suggestion.resizeTextMinSize = 16;
+            suggestion.resizeTextMaxSize = 21;
             var buttonRow = CenteredRow("ButtonRow", card, 50);
-            var buttonRect = Rect("ReturnToIsland", buttonRow);
-            Width(buttonRect, 480);
-            var background = buttonRect.gameObject.AddComponent<Image>();
-            background.color = Sea;
-            var button = buttonRect.gameObject.AddComponent<Button>();
-            button.targetGraphic = background;
-            var buttonLabel = Label("Label", buttonRect, "Späť na ostrov", 24, 50, TextAnchor.MiddleCenter);
-            Stretch(buttonLabel.rectTransform);
-            buttonLabel.color = Color.white;
-            button.onClick.AddListener(() => {
+            buttonRow.GetComponent<HorizontalLayoutGroup>().spacing = 16;
+            ActionButton("ReturnToIsland", buttonRow, "Späť na ostrov", 480, Sea).onClick.AddListener(() => {
                 if (PauseMenuController.Instance != null) PauseMenuController.Instance.PlayClick();
                 ReturnRequested?.Invoke();
             });
+            detail = ActionButton("UpgradeDetails", buttonRow, "Detail budovy", 300, Ink);
+            detail.onClick.AddListener(() => {
+                if (!IsVisible || recommended == null || Upgrades == null) return;
+                var building = recommended;
+                if (PauseMenuController.Instance != null) PauseMenuController.Instance.PlayClick();
+                ReturnRequested?.Invoke();
+                if (!IsVisible) Upgrades.Open(building);
+            });
             overlay.SetActive(false);
+        }
+
+        static Button ActionButton(string name, Transform parent, string title, float width, Color color)
+        {
+            var buttonRect = Rect(name, parent);
+            Width(buttonRect, width);
+            var background = buttonRect.gameObject.AddComponent<Image>();
+            background.color = color;
+            var button = buttonRect.gameObject.AddComponent<Button>();
+            button.targetGraphic = background;
+            var buttonLabel = Label("Label", buttonRect, title, 24, 50, TextAnchor.MiddleCenter);
+            Stretch(buttonLabel.rectTransform);
+            buttonLabel.color = Color.white;
+            return button;
+        }
+
+        void ShowSuggestion(WaveResult result)
+        {
+            recommended = null;
+            foreach (var service in result.ServicesByImpact)
+            {
+                if (Upgrades == null || service.LostSatisfactionPoints <= .000001) break;
+                if (service.AverageWaitSeconds <= 0) continue;
+                var building = Upgrades.FindBuilding(service.Stats.ServiceId);
+                if (building == null || building.CurrentService == null || building.Level >= building.MaxLevel) continue;
+
+                recommended = building;
+                var next = building.GetLevel(building.Level + 1);
+                int missing = next.Cost - Upgrades.GameState.Coins;
+                suggestion.text = $"{building.DisplayName} – priemerné čakanie {service.AverageWaitSeconds.ToString("0.#", Format)} s\n" +
+                    $"Vylepšenie zvýši kapacitu z {building.CurrentService.Capacity} na {next.Capacity} za {next.Cost.ToString("N0", Format)} mincí." +
+                    (missing > 0 ? $" Chýba ti {missing.ToString("N0", Format)}." : "");
+                break;
+            }
+            suggestion.gameObject.SetActive(recommended != null);
+            detail.gameObject.SetActive(recommended != null);
         }
 
         public void Show(WaveResult result)
@@ -177,6 +223,7 @@ namespace ParadiseTycoon.WaveResults
             }
             explanation.text = shown == 0 ? "Žiadna služba neznížila hodnotenie. Výborná obsluha!" :
                 "Najväčší vplyv na pokles spokojnosti mali:" + Environment.NewLine + text;
+            ShowSuggestion(result);
             overlay.SetActive(true);
             UpdateLayout();
             explanation.rectTransform.anchoredPosition = Vector2.zero;
@@ -200,7 +247,7 @@ namespace ParadiseTycoon.WaveResults
             safeArea.offsetMin = safeArea.offsetMax = Vector2.zero;
             Canvas.ForceUpdateCanvases();
             card.sizeDelta = new Vector2(Mathf.Min(850, Mathf.Max(320, safeArea.rect.width - 32)),
-                Mathf.Min(550, Mathf.Max(400, safeArea.rect.height - 32)));
+                Mathf.Min(recommended != null ? 620 : 550, Mathf.Max(400, safeArea.rect.height - 32)));
             Canvas.ForceUpdateCanvases();
         }
 

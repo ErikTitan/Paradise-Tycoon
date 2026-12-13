@@ -178,7 +178,9 @@ namespace ParadiseTycoon.Buildings
             else hud.SetStatus("Nie je dostupné stavenisko na nákup.");
         }
 
-        void Open(ResortBuilding building)
+        internal ResortBuilding FindBuilding(string id) => Array.Find(buildings, building => building.BuildingId == id);
+
+        internal void Open(ResortBuilding building)
         {
             worldPress = null;
             selected = building;
