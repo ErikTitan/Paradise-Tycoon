@@ -93,6 +93,9 @@ namespace ParadiseTycoon.GameState.Editor
                 // SCRUM-195: the first ship is wave 1 of the prototype table.
                 Assert.That(ships.CurrentOffer.RequestCount, Is.EqualTo(22));
                 Assert.That(ships.CurrentOffer.GuestCount, Is.EqualTo(12));
+                var arrival = new UnityEditor.SerializedObject(guests);
+                arrival.FindProperty("prototypeDisembarkSeconds").floatValue = 12;
+                arrival.ApplyModifiedPropertiesWithoutUndo();
                 Assert.That(guests.TryStartWave("workers", group), Is.True);
                 for (int step = 0; step < 300 && !Status("Preťažené"); step++) guests.SendMessage("Advance", .25f);
                 Assert.That(Status("Preťažené"), Is.True);
@@ -106,11 +109,23 @@ namespace ParadiseTycoon.GameState.Editor
                 Assert.That(Queued() - before, Is.EqualTo(.25).Within(.0001));
                 Tap("beach_bar");
                 Tap("hotel");
-                Assert.That(Status("Dobieha"), Is.True);
+                Assert.That(Status("Dobieha"), Is.True, "Worker arrival must refresh the warning before time advances.");
+                Assert.That(guests.CaptureRequests().Any(request => request.State == GuestRequestState.Waiting), Is.True,
+                    "The recovering warning must appear while the queue still exists.");
                 Assert.That(state.HasWorker("hotel"), Is.True);
                 Assert.That(Workers(), Is.EqualTo(2));
                 Assert.That(state.Energy, Is.Zero);
-                for (int step = 0; step < 2000 && guests.IsRunning; step++) guests.SendMessage("Advance", .25f);
+                bool returnedToNormal = false;
+                for (int step = 0; step < 2000 && guests.IsRunning; step++)
+                {
+                    guests.SendMessage("Advance", .25f);
+                    returnedToNormal |= Status("V poriadku");
+                }
+                Assert.That(guests.IsRunning, Is.False);
+                Assert.That(guests.CaptureRequests().All(request => request.State == GuestRequestState.Completed), Is.True);
+                Assert.That(Status("Dobieha"), Is.False);
+                Assert.That(Status("Preťažené"), Is.False);
+                Assert.That(returnedToNormal, Is.True, "The queue must return to normal before its panel closes.");
                 var results = UnityEngine.Object.FindObjectsByType<WaveResultsPanel>().Single(x => x.IsVisible);
                 Assert.That(results.GetComponentsInChildren<Text>().Any(t => t.text.Contains("rad trval")), Is.True);
                 Press(results, "ReturnToIsland");

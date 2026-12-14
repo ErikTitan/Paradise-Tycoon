@@ -104,6 +104,11 @@ namespace ParadiseTycoon.Ship
         public int ScriptedWaveCount => scriptedWaves && waves is { Length: > 0 } && SavedProgress?.PrototypeUnlocks == true
             ? waves.Length : 0;
 
+        void Awake()
+        {
+            if (waves == null || waves.Length == 0) waves = ScriptedWave.PrototypeTable();
+        }
+
         void Start()
         {
             generator = new ShipOfferGenerator(seed != 0 ? seed : Environment.TickCount, minGuests, maxGuests, maxRequestsPerGuest);
