@@ -65,21 +65,17 @@ MonoBehaviour:
   construction: {fileID: 0}
   levels:
   - cost: 0
-    capacity: 4
-    secondsPerRequest: 4
+    capacity: 3
+    secondsPerRequest: 12
     sprite: {fileID: 1261338878242415346, guid: de8e9bb4beff9674c95cffaf425c9535, type: 3}
-  - cost: 300
-    capacity: 6
-    secondsPerRequest: 3.4
+  - cost: 500
+    capacity: 5
+    secondsPerRequest: 12
     sprite: {fileID: 6700594144021948906, guid: 406f5e3cc0af6f84d98a283fd09cea3a, type: 3}
-  - cost: 600
-    capacity: 8
-    secondsPerRequest: 2.8
+  - cost: 1200
+    capacity: 7
+    secondsPerRequest: 12
     sprite: {fileID: 2663468236238249889, guid: b4af60c147ae8cc40b5fa38e3b426794, type: 3}
-  - cost: 900
-    capacity: 10
-    secondsPerRequest: 2.1999998
-    sprite: {fileID: -2463534327289806494, guid: 5e7c9d55e5dc64e4bbae30d290b6d903, type: 3}
 --- !u!1 &4178136244891275729
 GameObject:
   m_ObjectHideFlags: 0

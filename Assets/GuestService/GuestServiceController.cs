@@ -128,6 +128,7 @@ namespace ParadiseTycoon.Guests
         IReadOnlyList<GuestRequestResult> finalRequests;
         int? pendingReward;
         int pendingReputation;
+        int pendingEnergy;
         double nextSettlementAttempt;
 
         public bool IsRunning { get; private set; }
@@ -185,6 +186,8 @@ namespace ParadiseTycoon.Guests
         // A rewards system can supply the rated payout before the wave is settled.
         public Func<string, IReadOnlyList<GuestRequestResult>, int> CalculateWaveReward { get; set; }
         public Func<string, IReadOnlyList<GuestRequestResult>, int> CalculateWaveReputation { get; set; }
+        // SCRUM-241: energy for the finished wave, by its rating. Without it every wave pays the flat reward.
+        public Func<string, IReadOnlyList<GuestRequestResult>, int> CalculateWaveEnergy { get; set; }
         public event Action<string, IReadOnlyList<GuestRequestResult>> WaveCompleted;
 
         /// <summary>Starts service for the exact passengers and ordered requests from an accepted offer.</summary>
@@ -413,9 +416,11 @@ namespace ParadiseTycoon.Guests
                     {
                         pendingReward = (int)reward;
                         pendingReputation = reputation;
+                        pendingEnergy = Math.Max(0, CalculateWaveEnergy?.Invoke(WaveId, finalRequests)
+                            ?? waveState.EnergySettings.waveReward);
                     }
                 }
-                if (!pendingReward.HasValue || !waveState.TryCompleteWave(WaveId, pendingReward.Value, pendingReputation, waveState.EnergySettings.waveReward))
+                if (!pendingReward.HasValue || !waveState.TryCompleteWave(WaveId, pendingReward.Value, pendingReputation, pendingEnergy))
                 {
                     // Keep the wave and its results available until the entire checkpoint can be written.
                     nextSettlementAttempt = Time.realtimeSinceStartupAsDouble + 2;
@@ -426,6 +431,7 @@ namespace ParadiseTycoon.Guests
             finalRequests = null;
             pendingReward = null;
             pendingReputation = 0;
+            pendingEnergy = 0;
             waveState = null;
             foreach (var guest in guests)
                 if (guest.sprite != null) Destroy(guest.sprite.transform.parent.gameObject);

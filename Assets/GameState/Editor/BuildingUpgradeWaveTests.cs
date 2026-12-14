@@ -152,7 +152,9 @@ namespace ParadiseTycoon.GameState.Editor
                     Assert.That(hotel.SortingGroup.sortingOrder, Is.EqualTo(sortingOrder));
                 }
 
-                Assert.That(serviceTimes[1], Is.LessThan(serviceTimes[0]), "The next wave uses the purchased service speed.");
+                // Build document: a level adds seats, the time per guest stays the same (SCRUM-241).
+                Assert.That(serviceTimes[1], Is.EqualTo(serviceTimes[0]).Within(.3f), "An upgrade must not change the time per guest.");
+                Assert.That(hotel.CurrentService.Capacity, Is.GreaterThan(hotel.GetLevel(1).Capacity), "The next wave uses the purchased seats.");
                 int savedCoins = state.Coins;
                 yield return SceneManager.UnloadSceneAsync(scene);
                 yield return EditorSceneManager.LoadSceneAsyncInPlayMode(main, load);

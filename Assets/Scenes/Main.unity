@@ -3813,7 +3813,7 @@ MonoBehaviour:
   hud: {fileID: 2039077607}
   startingCoins: 10000
   economy:
-    startingEnergy: 80
+    startingEnergy: 6
     maxEnergy: 100
     startingGems: 0
     baseValuePerBuilding: 1000

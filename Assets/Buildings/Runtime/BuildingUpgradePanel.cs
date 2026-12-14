@@ -109,12 +109,13 @@ namespace ParadiseTycoon.Buildings
                 : $"{TimePerRequest(level, serviceSpeed * rules.multiplier)}    na {rules.duration} s";
             price.text = $"Cena: {rules.cost.ToString("N0", Slovak)}";
             UpdatePriceIcon(true, HudIcon.Shape.Energy);
-            feedback.text = "";
-            boost.interactable = running && !effect.HasValue && missing <= 0;
+            feedback.text = message ?? "";
+            // SCRUM-241: with too little energy the button offers a (simulated) video instead; service never stops.
+            boost.interactable = running && !effect.HasValue;
             boostLabel.text = active ? "Zrýchlenie aktívne"
                 : effect.HasValue ? "Použité v tejto vlne"
                 : !running ? "Čaká sa na obsluhu"
-                : missing > 0 ? "Nedostatok energie" : "Zrýchliť";
+                : missing > 0 ? $"Pozrieť video (+{rules.videoReward} energie)" : "Zrýchliť";
         }
 
         void StyleComparison()

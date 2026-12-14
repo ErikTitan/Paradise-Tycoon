@@ -302,6 +302,15 @@ namespace ParadiseTycoon.Buildings
             if (selected == null || IsPaused() || !CanBoostSelected()) return;
             PauseMenuController.Instance?.PlayClick();
             feedback = "";
+            var resort = GameState;
+            if (resort != null && resort.Energy < resort.EnergySettings.cost)
+            {
+                feedback = resort.TryGrantVideoEnergy()
+                    ? $"Video pozreté: +{resort.EnergySettings.videoReward} energie."
+                    : "Video teraz nie je dostupné.";
+                ShowSelection();
+                return;
+            }
             if (!GuestService.TryBoost(selected))
             {
                 feedback = "Zrýchlenie sa nepodarilo. Skús znova.";

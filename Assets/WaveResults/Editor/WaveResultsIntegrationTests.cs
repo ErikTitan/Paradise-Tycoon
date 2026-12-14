@@ -132,7 +132,7 @@ namespace ParadiseTycoon.WaveResults.Editor
                     Assert.That(state.Coins, Is.EqualTo(before + expected.Coins));
                     Assert.That(state.Reputation, Is.EqualTo(reputationBefore + expected.Reputation));
                     Assert.That(results.Current.Reputation, Is.EqualTo(expected.Reputation));
-                    Assert.That(results.Current.Energy, Is.EqualTo(Math.Min(state.EnergySettings.waveReward, state.MaxEnergy - energyBefore)));
+                    Assert.That(results.Current.Energy, Is.EqualTo(Math.Min(state.EnergySettings.RewardFor(expected.Stars, expected.IsPerfect), state.MaxEnergy - energyBefore)));
                     Assert.That(state.Energy, Is.EqualTo(energyBefore + results.Current.Energy));
                     Assert.That(state.CompletedWaves, Is.EqualTo(wave));
                     Assert.That(hud.CoinsText, Is.EqualTo(state.Coins.ToString("N0", CultureInfo.GetCultureInfo("sk-SK"))));
@@ -142,7 +142,7 @@ namespace ParadiseTycoon.WaveResults.Editor
                     Assert.That(state.Coins, Is.EqualTo(before + expected.Coins));
                     Assert.That(state.Reputation, Is.EqualTo(reputationBefore + expected.Reputation));
                     Assert.That(results.Current.Reputation, Is.EqualTo(expected.Reputation));
-                    Assert.That(results.Current.Energy, Is.EqualTo(Math.Min(state.EnergySettings.waveReward, state.MaxEnergy - energyBefore)));
+                    Assert.That(results.Current.Energy, Is.EqualTo(Math.Min(state.EnergySettings.RewardFor(expected.Stars, expected.IsPerfect), state.MaxEnergy - energyBefore)));
                     Assert.That(state.Energy, Is.EqualTo(energyBefore + results.Current.Energy));
                     var loaded = new ResortGameState(directory, buildings, 10000, new ResortEconomySettings());
                     Assert.That(loaded.Coins, Is.EqualTo(state.Coins));
@@ -264,6 +264,7 @@ namespace ParadiseTycoon.WaveResults.Editor
                         new ResortEconomySettings { startingEnergy = 0 }, progression,
                         prototypeUnlocks: progression.prototypeUnlocks, workerAllocationEnabled: progression.workerAllocationEnabled);
                     state.EnergySettings.waveReward = 0;
+                    state.EnergySettings.rewardByRating = new int[6];
                     upgrades = Find<BuildingUpgradeController>();
                     upgrades.BindState(state);
                     purchase = Find<BuildingUpgradePanel>();

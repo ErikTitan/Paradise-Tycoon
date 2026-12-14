@@ -157,18 +157,14 @@ MonoBehaviour:
   construction: {fileID: 0}
   levels:
   - cost: 0
-    capacity: 5
-    secondsPerRequest: 5
+    capacity: 3
+    secondsPerRequest: 12
     sprite: {fileID: -4831046472836381347, guid: 28977a707e64d9348befbc225855380b, type: 3}
-  - cost: 350
-    capacity: 7
-    secondsPerRequest: 4.25
+  - cost: 500
+    capacity: 5
+    secondsPerRequest: 12
     sprite: {fileID: 752205209640448714, guid: 6ee808106b276264ab7d78bbb277691c, type: 3}
-  - cost: 700
-    capacity: 9
-    secondsPerRequest: 3.5
+  - cost: 1200
+    capacity: 7
+    secondsPerRequest: 12
     sprite: {fileID: -4943343097363526601, guid: 41c09ba843540ca42a3abe5c3b10af11, type: 3}
-  - cost: 1050
-    capacity: 11
-    secondsPerRequest: 2.75
-    sprite: {fileID: 2652959717880218330, guid: 320d28dfa452b994eb4f0d7beec02a95, type: 3}

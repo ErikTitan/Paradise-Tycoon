@@ -128,7 +128,8 @@ namespace ParadiseTycoon.GameState
             }
             EnergySettings = (progression != null ? progression.energy : new EnergyRules { limit = settings.maxEnergy })?.ValidatedCopy()
                 ?? new EnergyRules();
-            int maximumEnergy = EnergySettings.limit;
+            // The build document's energy has no upper limit (SCRUM-241).
+            int maximumEnergy = EnergySettings.Unlimited ? int.MaxValue : EnergySettings.limit;
             float managerBonus = progression != null ? progression.managerSpeedBonus : 0f;
             initial = new Snapshot
             {
@@ -174,6 +175,14 @@ namespace ParadiseTycoon.GameState
                 }
                 // Saves created before the manager use the starting bonus for this resort.
                 if (saved.managerSpeedBonus == -1) saved.managerSpeedBonus = initial.managerSpeedBonus;
+                // SCRUM-241: when the rules have no energy limit, an older save's limit is lifted too. Buildings saved
+                // at a level that no longer exists (the old fourth level) load at the highest level instead of making
+                // the save unreadable.
+                if (EnergySettings.Unlimited && saved.maxEnergy >= 1) saved.maxEnergy = initial.maxEnergy;
+                if (saved.buildings != null)
+                    for (int i = 0; i < saved.buildings.Length; i++)
+                        if (saved.buildings[i].id != null && catalog.TryGetValue(saved.buildings[i].id, out var known))
+                            saved.buildings[i].level = Math.Min(saved.buildings[i].level, known.MaxLevel);
                 Validate(saved);
                 if (WorkerAllocationEnabled) EnsureVacancy(saved);
                 current = saved;
@@ -356,6 +365,18 @@ namespace ParadiseTycoon.GameState
             Array.Resize(ref next.completedWaveIds, CompletedWaves + 1);
             next.completedWaveIds[CompletedWaves] = waveId;
             return Commit(next, finishWave: true);
+        }
+
+        /// <summary>
+        /// SCRUM-241: a simulated rewarded video for a player who has too little energy for a boost. It is offered only
+        /// below the boost cost, so it cannot be repeated for an endless supply.
+        /// </summary>
+        public bool TryGrantVideoEnergy()
+        {
+            if (Energy >= EnergySettings.cost || EnergySettings.videoReward > MaxEnergy - Energy) return false;
+            var next = current.Copy();
+            next.energy += EnergySettings.videoReward;
+            return Commit(next);
         }
 
         internal ServiceBoost? GetBoost(string buildingId)

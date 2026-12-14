@@ -53,12 +53,12 @@ namespace ParadiseTycoon.GameState.Editor
                 guests.WaveCompleted += (id, results) => completions++;
                 // Accepting the ship locks upgrades before its passengers reach the dock.
                 upgrades.SetWaveActive(true);
-                Assert.That(state.TryPurchaseUpgrade("hotel", 1, 450), Is.False);
+                Assert.That(state.TryPurchaseUpgrade("hotel", 1, 500), Is.False);
                 Assert.That(guests.TryStartWave("boat-test", passengers), Is.True);
                 Assert.That(state.ActiveWaveId, Is.EqualTo("boat-test"));
                 Assert.That(state.TryBeginWave("other-boat"), Is.False);
                 Assert.That(state.IsWaveActive, Is.True);
-                Assert.That(state.TryPurchaseUpgrade("hotel", 1, 450), Is.False);
+                Assert.That(state.TryPurchaseUpgrade("hotel", 1, 500), Is.False);
                 // Drive the same simulation as Update without waiting for the full visit in real time.
                 for (int step = 0; step < 300 && guests.IsRunning; step++)
                     guests.SendMessage("Advance", 1f);
@@ -68,13 +68,13 @@ namespace ParadiseTycoon.GameState.Editor
                     GuestWaveSummaryAdapter.Create("boat-test", guests.CaptureRequests()), rating).Coins;
                 Assert.That(state.Coins, Is.EqualTo(expectedCoins));
                 Assert.That(guests.TryStartWave("boat-test", passengers), Is.False);
-                Assert.That(state.TryPurchaseUpgrade("hotel", 1, 450), Is.True);
+                Assert.That(state.TryPurchaseUpgrade("hotel", 1, 500), Is.True);
                 Assert.That(buildings.Single(b => b.BuildingId == "hotel").Level, Is.EqualTo(2));
                 hud.gameObject.SetActive(false);
                 hud.gameObject.SetActive(true);
-                Assert.That(hud.CoinsText, Is.EqualTo((expectedCoins - 450).ToString("N0", System.Globalization.CultureInfo.GetCultureInfo("sk-SK"))));
+                Assert.That(hud.CoinsText, Is.EqualTo((expectedCoins - 500).ToString("N0", System.Globalization.CultureInfo.GetCultureInfo("sk-SK"))));
                 var loaded = new ResortGameState(directory, buildings, 10000, new ResortEconomySettings());
-                Assert.That(loaded.Coins, Is.EqualTo(expectedCoins - 450));
+                Assert.That(loaded.Coins, Is.EqualTo(expectedCoins - 500));
                 Assert.That(loaded.CompletedWaves, Is.EqualTo(1));
             }
             finally
