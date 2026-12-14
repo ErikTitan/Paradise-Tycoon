@@ -26,7 +26,8 @@ namespace ParadiseTycoon.Ship
             reject.onClick.AddListener(() => rejectAction());
         }
 
-        internal void Show(ShipOffer offer, Func<string, string> displayName, string newServiceId = null)
+        internal void Show(ShipOffer offer, Func<string, string> displayName, string newServiceId = null,
+            Func<string, bool> queueLikely = null)
         {
             title.text = "Prichádza loď";
             summary.text = $"Hostia: {offer.GuestCount}    Požiadavky: {offer.RequestCount}";
@@ -35,6 +36,8 @@ namespace ParadiseTycoon.Ship
             {
                 text.Append(displayName(service.Key)).Append("  ×").Append(service.Value);
                 if (service.Key == newServiceId) text.Append("  <color=#FFD86B>nová služba</color>");
+                // SCRUM-239: the requests are more than this building can take while the guests arrive.
+                if (queueLikely?.Invoke(service.Key) == true) text.Append("  <color=#FF8A5C><b>hrozí rad</b></color>");
                 text.Append('\n');
             }
             services.text = text.ToString().TrimEnd();

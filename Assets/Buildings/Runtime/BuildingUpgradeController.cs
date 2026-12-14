@@ -31,6 +31,8 @@ namespace ParadiseTycoon.Buildings
         string feedback = "";
 
         internal event Action ServicePurchased;
+        /// <summary>A building got faster or slower without a new service: an upgrade or a worker move (SCRUM-239).</summary>
+        internal event Action ServiceCapacityChanged;
         internal GuestServiceController GuestService { get; set; }
         int displayedSeconds;
         bool serviceRunning;
@@ -225,6 +227,7 @@ namespace ParadiseTycoon.Buildings
             }
             GuestService?.WorkerMoved(from, target.BuildingId);
             hud.SetStatus($"{target.DisplayName} má pracovníka.");
+            ServiceCapacityChanged?.Invoke();
         }
 
         bool IsOverUi(Vector2 screenPoint)
@@ -378,10 +381,10 @@ namespace ParadiseTycoon.Buildings
                 return;
             }
 
-            feedback = selected.Level == quotedLevel && state.TryPurchaseUpgrade(selected.BuildingId, quotedLevel, next.Cost)
-                ? "Vylepšenie dokončené."
-                : "Vylepšenie sa nepodarilo. Skús znova.";
+            bool upgraded = selected.Level == quotedLevel && state.TryPurchaseUpgrade(selected.BuildingId, quotedLevel, next.Cost);
+            feedback = upgraded ? "Vylepšenie dokončené." : "Vylepšenie sa nepodarilo. Skús znova.";
             Refresh();
+            if (upgraded) ServiceCapacityChanged?.Invoke();
         }
     }
 }
