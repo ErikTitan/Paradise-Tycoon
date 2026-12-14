@@ -16,6 +16,8 @@ namespace ParadiseTycoon.GameState
         public ServiceBoost[] boosts;
         // Optional for version 3 saves created before queue durations were tracked.
         public ServiceQueueTime[] queueTimes;
+        // SCRUM-227: the sudden rush already added its guests to this wave, so it never happens twice.
+        public bool rushDone;
     }
 
     [Serializable]
