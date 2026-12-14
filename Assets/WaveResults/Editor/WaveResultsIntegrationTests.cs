@@ -46,9 +46,9 @@ namespace ParadiseTycoon.WaveResults.Editor
         public void LongestQueueIsIndependentOfSatisfactionLossAndTiesAreStable()
         {
             var summary = new WaveSummary("queue-test", new[] {
-                new ServiceWaveStats("a", "A", 10, 10, 12, 12),
-                new ServiceWaveStats("b", "B", 10, 10, 600, 2),
-                new ServiceWaveStats("c", "C", 10, 10, 12, 12)
+                new ServiceWaveStats("a", "A", 1, 1, 0, 12),
+                new ServiceWaveStats("b", "B", 1, 1, 60, 2),
+                new ServiceWaveStats("c", "C", 1, 1, 0, 12)
             });
             var result = WaveRatingCalculator.Evaluate(summary, new WaveRatingRules());
             Assert.That(result.ServicesByImpact[0].Stats.ServiceId, Is.EqualTo("b"));
@@ -218,88 +218,152 @@ namespace ParadiseTycoon.WaveResults.Editor
         }
 
         [UnityTest]
-        public IEnumerator NewGameProgressionToFirstUpgradeAndPoolPurchase()
+        public IEnumerator EightWavesWithNormalPurchasesWithoutEnergy()
+        {
+            var run = PlayEightWaves(false);
+            while (run.MoveNext()) yield return run.Current;
+        }
+
+        [UnityTest]
+        public IEnumerator EightWavesWithDelayedPurchasesWithoutEnergy()
+        {
+            var run = PlayEightWaves(true);
+            while (run.MoveNext()) yield return run.Current;
+        }
+
+        static IEnumerator PlayEightWaves(bool delayed)
         {
             yield return new EnterPlayMode();
             const string main = "Assets/Scenes/Main.unity";
-            string directory = Path.Combine(Path.GetTempPath(), "ParadiseTycoon-Progression-" + Guid.NewGuid().ToString("N"));
-            Scene scene = default;
-            ResortGameState state = null;
-            GuestServiceController guests = null;
-            ShipWaveController ships = null;
-            ShipVisual boat = null;
-            ResortBuilding[] progressionBuildings = null;
             var progression = Resources.Load<ResortProgressionSettings>("ResortProgressionSettings");
-            Assert.That(progression, Is.Not.Null);
-            void BindBeforeStart(Scene loaded, LoadSceneMode mode)
+            var failures = new System.Collections.Generic.List<string>();
+            float originalTimeScale = Time.timeScale;
+            Time.timeScale = 1;
+            foreach (int seed in new[] { 17, 162, 731 })
             {
-                if (loaded.path != main) return;
-                scene = loaded;
-                var roots = loaded.GetRootGameObjects();
-                T Find<T>() where T : Component => roots.SelectMany(root => root.GetComponentsInChildren<T>(true)).Single();
-                var buildings = roots.SelectMany(root => root.GetComponentsInChildren<ResortBuilding>(true)).ToArray();
-                progressionBuildings = buildings;
-                state = new ResortGameState(directory, buildings, progression.startingCoins, new ResortEconomySettings(), progression);
-                Find<BuildingUpgradeController>().BindState(state);
-                guests = Find<GuestServiceController>();
-                ships = Find<ShipWaveController>();
-                var shipSettings = new UnityEditor.SerializedObject(ships);
-                shipSettings.FindProperty("seed").intValue = 162;
-                shipSettings.ApplyModifiedPropertiesWithoutUndo();
-                boat = Find<ShipVisual>();
-            }
-            SceneManager.sceneLoaded += BindBeforeStart;
-            try
-            {
-                yield return EditorSceneManager.LoadSceneAsyncInPlayMode(main, new LoadSceneParameters(LoadSceneMode.Additive));
-                yield return null;
-                int upgradeWave = 0, poolWave = 0;
-                var results = guests.GetComponent<WaveResultsController>();
-                for (int wave = 1; wave <= 40; wave++)
+                string directory = Path.Combine(Path.GetTempPath(), "PT-EightWaves-" + Guid.NewGuid().ToString("N"));
+                Scene scene = default;
+                ResortGameState state = null;
+                ResortBuilding[] buildings = null;
+                BuildingUpgradeController upgrades = null;
+                BuildingUpgradePanel purchase = null;
+                GuestServiceController guests = null;
+                ShipWaveController ships = null;
+                ShipVisual boat = null;
+                void Bind(Scene loaded, LoadSceneMode mode)
                 {
-                    Assert.That(ships.Accept(), Is.True);
-                    boat.Complete();
-                    yield return null;
-                    FinishService(guests);
-                    Assert.That(results.Current, Is.Not.Null);
-                    boat.Complete();
-                    results.ReturnToIsland();
-                    if (upgradeWave == 0 && state.Coins >= 300)
-                    {
-                        Assert.That(state.TryPurchaseUpgrade("beach_bar", 1, 300), Is.True);
-                        upgradeWave = wave;
-                    }
-                    if (upgradeWave > 0 && state.PoolReputationMissing == 0 && state.Coins >= state.PoolPurchaseCost)
-                    {
-                        int coins = state.Coins;
-                        int reputation = state.Reputation;
-                        Assert.That(state.TryPurchasePool(), Is.True);
-                        Assert.That(state.Coins, Is.EqualTo(coins - progression.poolPrice));
-                        Assert.That(state.Reputation, Is.EqualTo(reputation));
-                        Assert.That(state.TryPurchasePool(), Is.False);
-                        var restored = new ResortGameState(directory, progressionBuildings,
-                            progression.startingCoins, new ResortEconomySettings(), progression);
-                        Assert.That(restored.GetBuildingLevel("pool", 0), Is.EqualTo(1));
-                        Assert.That(restored.GetBuildingLevel("beach_bar", 1), Is.EqualTo(2));
-                        Assert.That(restored.Coins, Is.EqualTo(state.Coins));
-                        Assert.That(restored.Reputation, Is.EqualTo(reputation));
-                        Assert.That(restored.TryPurchasePool(), Is.False);
-                        poolWave = wave;
-                        break;
-                    }
+                    if (loaded.path != main) return;
+                    scene = loaded;
+                    var roots = loaded.GetRootGameObjects();
+                    T Find<T>() where T : Component => roots.SelectMany(root => root.GetComponentsInChildren<T>(true)).Single();
+                    buildings = roots.SelectMany(root => root.GetComponentsInChildren<ResortBuilding>(true)).ToArray();
+                    state = new ResortGameState(directory, buildings, progression.startingCoins,
+                        new ResortEconomySettings { startingEnergy = 0 }, progression,
+                        prototypeUnlocks: progression.prototypeUnlocks, workerAllocationEnabled: progression.workerAllocationEnabled);
+                    state.EnergySettings.waveReward = 0;
+                    upgrades = Find<BuildingUpgradeController>();
+                    upgrades.BindState(state);
+                    purchase = Find<BuildingUpgradePanel>();
+                    guests = Find<GuestServiceController>();
+                    ships = Find<ShipWaveController>();
+                    boat = Find<ShipVisual>();
+                    var settings = new UnityEditor.SerializedObject(ships);
+                    settings.FindProperty("seed").intValue = seed;
+                    settings.ApplyModifiedPropertiesWithoutUndo();
                 }
-                Assert.That(upgradeWave, Is.GreaterThan(0));
-                Assert.That(poolWave, Is.GreaterThanOrEqualTo(upgradeWave));
-                Debug.Log($"Progression check: first upgrade after {upgradeWave} waves; pool purchased after {poolWave} waves; coins={state.Coins}, reputation={state.Reputation}.");
-            }
-            finally
-            {
-                SceneManager.sceneLoaded -= BindBeforeStart;
-                if (scene.IsValid()) SceneManager.UnloadSceneAsync(scene);
+                bool Buy(string id)
+                {
+                    var building = buildings.Single(x => x.BuildingId == id);
+                    int before = state.GetBuildingLevel(id, 0);
+                    upgrades.SendMessage("Open", building);
+                    var button = purchase.GetComponentsInChildren<Button>(true).Single(x => x.name == "Buy");
+                    button.onClick.Invoke();
+                    button.onClick.Invoke();
+                    purchase.GetComponentsInChildren<Button>(true).Single(x => x.name == "Close").onClick.Invoke();
+                    return state.GetBuildingLevel(id, 0) == before + 1;
+                }
+                SceneManager.sceneLoaded += Bind;
+                try
+                {
+                    yield return EditorSceneManager.LoadSceneAsyncInPlayMode(main, new LoadSceneParameters(LoadSceneMode.Additive));
+                    yield return null;
+                    var results = guests.GetComponent<WaveResultsController>();
+                    Assert.That(state.WorkerAllocationEnabled, Is.False);
+                    Assert.That(ships.ScriptedWaveCount, Is.EqualTo(8));
+                    var route = boat.Route();
+                    float length = 0;
+                    for (int i = 1; i < route.Count; i++) length += Vector3.Distance(route[i - 1], route[i]);
+                    float voyage = length / new UnityEditor.SerializedObject(boat).FindProperty("speed").floatValue;
+                    float firstTwoSeconds = 0;
+                    int upgradesBought = 0;
+                    for (int wave = 1; wave <= 8; wave++)
+                    {
+                        guests.enabled = true;
+                        Assert.That(ships.WaveNumber, Is.EqualTo(wave));
+                        var row = ScriptedWave.PrototypeTable()[wave - 1];
+                        foreach (var demand in ships.CurrentOffer.RequestsPerService)
+                            Assert.That(demand.Value, Is.LessThanOrEqualTo(row.Demand(demand.Key)));
+                        int requestCount = ships.CurrentOffer.RequestCount;
+                        int before = state.Coins;
+                        Assert.That(ships.Accept(), Is.True);
+                        boat.Complete();
+                        yield return null;
+                        yield return null;
+                        Assert.That(guests.IsRunning, Is.True);
+                        guests.enabled = false;
+                        float seconds = 0;
+                        for (int step = 0; step < 30000 && guests.IsRunning; step++)
+                        {
+                            guests.SendMessage("Advance", .1f);
+                            seconds += .1f;
+                        }
+                        Assert.That(guests.IsRunning, Is.False);
+                        Assert.That(results.Current, Is.Not.Null);
+                        Assert.That(results.Current.CompletedCount, Is.EqualTo(requestCount));
+                        Assert.That(state.Energy, Is.Zero);
+                        Assert.That(state.Coins, Is.EqualTo(before + results.Current.Coins));
+                        if (wave <= 2) firstTwoSeconds += seconds + 2 * voyage;
+                        int stars = results.Current.Stars;
+                        TestContext.WriteLine($"BALANCE delayed={delayed} seed={seed} wave={wave} requests={requestCount} stars={stars} reward={results.Current.Coins} coins={state.Coins} serviceSeconds={seconds:0.0}");
+                        boat.Complete();
+                        results.ReturnToIsland();
+                        int poolWave = delayed ? 4 : 3;
+                        int bungalowWave = delayed ? 7 : 6;
+                        if (wave == poolWave && !Buy("pool"))
+                            failures.Add($"Seed {seed}: pool at wave {wave} needs {state.PoolPurchaseCost}, has {state.Coins}.");
+                        if (wave == bungalowWave && !Buy("bungalow"))
+                            failures.Add($"Seed {seed}: bungalow at wave {wave} needs {state.BungalowPurchaseCost}, has {state.Coins}.");
+                        if (wave == 1 || wave == 7)
+                        {
+                            var bar = buildings.Single(x => x.BuildingId == "beach_bar");
+                            var next = bar.GetLevel(bar.Level + 1);
+                            if (next != null && state.Coins >= next.Cost && Buy("beach_bar")) upgradesBought++;
+                        }
+                        var restored = new ResortGameState(directory, buildings, progression.startingCoins,
+                            new ResortEconomySettings(), progression, prototypeUnlocks: progression.prototypeUnlocks,
+                            workerAllocationEnabled: progression.workerAllocationEnabled);
+                        Assert.That(restored.Coins, Is.EqualTo(state.Coins));
+                        Assert.That(restored.CompletedWaves, Is.EqualTo(wave));
+                        foreach (var building in buildings)
+                            Assert.That(restored.GetBuildingLevel(building.BuildingId, 0), Is.EqualTo(state.GetBuildingLevel(building.BuildingId, 0)));
+                    }
+                    TestContext.WriteLine($"PACE delayed={delayed} seed={seed} firstTwoSeconds={firstTwoSeconds:0.0} upgrades={upgradesBought}");
+                    if (upgradesBought < 1) failures.Add($"Seed {seed}: no affordable upgrade.");
+                }
+                finally
+                {
+                    SceneManager.sceneLoaded -= Bind;
+                }
+                if (scene.IsValid())
+                {
+                    var unload = SceneManager.UnloadSceneAsync(scene);
+                    if (unload != null) yield return unload;
+                }
                 if (Directory.Exists(directory)) Directory.Delete(directory, true);
             }
-            yield return null;
+            Time.timeScale = originalTimeScale;
             yield return new ExitPlayMode();
+            Assert.That(failures, Is.Empty, string.Join("\n", failures));
         }
 
         static void FinishService(GuestServiceController guests)

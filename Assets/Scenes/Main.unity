@@ -3602,6 +3602,56 @@ MonoBehaviour:
   minGuests: 3
   maxGuests: 6
   maxRequestsPerGuest: 2
+  scriptedWaves: 1
+  waves:
+  - guests: 12
+    hotel: 8
+    beachBar: 8
+    restaurant: 6
+    pool: 0
+    bungalow: 0
+  - guests: 18
+    hotel: 12
+    beachBar: 16
+    restaurant: 10
+    pool: 0
+    bungalow: 0
+  - guests: 24
+    hotel: 16
+    beachBar: 18
+    restaurant: 14
+    pool: 0
+    bungalow: 0
+  - guests: 26
+    hotel: 16
+    beachBar: 18
+    restaurant: 14
+    pool: 8
+    bungalow: 0
+  - guests: 34
+    hotel: 20
+    beachBar: 22
+    restaurant: 18
+    pool: 16
+    bungalow: 0
+  - guests: 40
+    hotel: 25
+    beachBar: 28
+    restaurant: 22
+    pool: 20
+    bungalow: 0
+  - guests: 42
+    hotel: 25
+    beachBar: 28
+    restaurant: 22
+    pool: 20
+    bungalow: 10
+  - guests: 52
+    hotel: 31
+    beachBar: 35
+    restaurant: 28
+    pool: 25
+    bungalow: 16
 --- !u!1 &1112912311
 GameObject:
   m_ObjectHideFlags: 0
