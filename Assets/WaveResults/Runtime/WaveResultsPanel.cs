@@ -19,7 +19,7 @@ namespace ParadiseTycoon.WaveResults
         RectTransform safeArea, card;
         GameObject overlay;
         Text satisfaction, completed, reward, reputation, progression, explanation, energy;
-        Text suggestion;
+        Text suggestion, perfect;
         Button detail, continueButton;
         RectTransform unlockCard;
         Text unlockTitle, unlockInfo;
@@ -82,6 +82,12 @@ namespace ParadiseTycoon.WaveResults
                 stars[i].SetShape(HudIcon.Shape.Resort);
                 stars[i].raycastTarget = false;
             }
+            perfect = Label("Perfect", starsRow, "Perfect", 26, 0, TextAnchor.MiddleLeft);
+            perfect.fontStyle = FontStyle.Bold;
+            perfect.color = new Color(.94f, .67f, .16f);
+            perfect.horizontalOverflow = HorizontalWrapMode.Overflow;
+            Width(perfect.rectTransform, 110);
+            perfect.gameObject.SetActive(false);
             var summaryRow = CenteredRow("Summary", card, 48);
             summaryRow.gameObject.AddComponent<Image>().color = new Color(.85f, .92f, .90f);
             var summaryLayout = summaryRow.GetComponent<HorizontalLayoutGroup>();
@@ -279,6 +285,7 @@ namespace ParadiseTycoon.WaveResults
             if (result == null) throw new ArgumentNullException(nameof(result));
             for (int i = 0; i < stars.Length; i++)
                 stars[i].color = i < result.Stars ? new Color(.94f, .67f, .16f) : new Color(.68f, .72f, .70f);
+            perfect.gameObject.SetActive(result.IsPerfect);
             satisfaction.text = "Spokojnosť: " + (result.Satisfaction * 100).ToString("0", Format) + " %";
             completed.text = "Vybavené požiadavky: " + result.CompletedCount + " / " + result.RequestedCount;
             reward.text = "+" + result.Coins.ToString("N0", Format);

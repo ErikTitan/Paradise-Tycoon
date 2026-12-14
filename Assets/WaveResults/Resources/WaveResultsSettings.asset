@@ -13,19 +13,24 @@ MonoBehaviour:
   m_Name: WaveResultsSettings
   m_EditorClassIdentifier:
   rating:
-    FullSatisfactionWaitSeconds: 5
-    ZeroSatisfactionWaitSeconds: 60
+    PatienceGraceSeconds: 10
+    PatienceFloorAfterSeconds: 30
+    UnitFloor: 0.25
+    WaveFloor: 0.4
     StarThresholds:
-    - 0.2
+    - 0.55
+    - 0.7
+    - 0.8
+    - 0.9
+    CoinsPerUnit: 16
+    RewardMultipliers:
     - 0.4
     - 0.6
     - 0.8
-    CoinsPerCompletedRequest: 10
-    StarRewardMultipliers:
-    - 0.5
-    - 0.75
     - 1
-    - 1.25
-    - 1.5
+    - 1.2
+    - 1.3
+    OceanViewServiceId: bungalow
+    OceanViewWeight: 1.5
     ReputationPerStar: 0000000001000000020000000300000005000000
   successfulWave: {fileID: 8300000, guid: d9a58f7b06434e4e4833a0e5b10b1397, type: 3}

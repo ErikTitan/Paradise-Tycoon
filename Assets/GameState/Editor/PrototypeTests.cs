@@ -22,7 +22,7 @@ namespace ParadiseTycoon.GameState.Editor
         public void LongestQueueIgnoresImpactAndBreaksTiesByServiceId()
         {
             var summary = new WaveSummary("queues", new[] {
-                new ServiceWaveStats("restaurant", "Restaurant", 20, 20, 200, 10),
+                new ServiceWaveStats("restaurant", "Restaurant", 20, 20, 400, 10),
                 new ServiceWaveStats("hotel", "Hotel", 20, 20, 14, 14),
                 new ServiceWaveStats("pool", "Pool", 20, 20, 18, 14)
             });

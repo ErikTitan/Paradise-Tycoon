@@ -24,6 +24,8 @@ namespace ParadiseTycoon.WaveResults.Editor
                 "completed requests grouped by building ID");
             check(summary.Services[0].CompletedRequestWaitSeconds == 4
                 && summary.Services[1].CompletedRequestWaitSeconds == 20, "actual queue waiting summed");
+            check(summary.Services[1].RequestWaitSeconds.Count == 2 && summary.Services[1].RequestWaitSeconds.Contains(12)
+                && summary.Services[1].RequestWaitSeconds.Contains(8), "each request keeps its own waiting time");
             check(summary.Services[0].DisplayName == "Name hotel", "display name resolved separately from ID");
             var reversed = (GuestRequestResult[])requests.Clone();
             Array.Reverse(reversed);
