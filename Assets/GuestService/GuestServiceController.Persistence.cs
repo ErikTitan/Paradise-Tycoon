@@ -9,11 +9,10 @@ namespace ParadiseTycoon.Guests
     {
         internal GuestProgress[] CaptureProgress(out ServiceQueueTime[] queueTimes, string workerFrom = null, string workerTo = null)
         {
-            // A transfer is saved before the live queue status is changed.
             queueTimes = stations.Select(station => new ServiceQueueTime
             {
                 buildingId = station.building.BuildingId,
-                seconds = station.queueSeconds,
+                seconds = (float)station.queue.DurationSeconds,
                 catchingUp = CatchingUpAfterMove(station, workerFrom, workerTo)
             }).Where(time => time.seconds > 0 || time.catchingUp).ToArray();
             var stationOrders = new Dictionary<Guest, int>();
@@ -57,17 +56,6 @@ namespace ParadiseTycoon.Guests
                 if (!RestoreGuest(incoming[i], progress[i], stationOrders)) return false;
             if (!BeginWave(wave.waveId)) return false;
 
-            if (wave.queueTimes != null)
-            {
-                foreach (var time in wave.queueTimes)
-                {
-                    var station = stations.FirstOrDefault(s => s.building.BuildingId == time.buildingId);
-                    if (station == null) continue;
-                    station.queueSeconds = time.seconds;
-                    station.catchingUp = waveState?.WorkerAllocationEnabled == true && time.catchingUp;
-                }
-            }
-
             for (int i = 0; i < incoming.Count; i++)
             {
                 var guest = incoming[i];
@@ -86,6 +74,15 @@ namespace ParadiseTycoon.Guests
                 if (request.state == GuestRequestState.Waiting) request.station.waiting.Enqueue(guest);
                 else request.station.serving.Add(guest);
             }
+            if (wave.queueTimes != null)
+                foreach (var time in wave.queueTimes)
+                {
+                    var station = stations.FirstOrDefault(s => s.building.BuildingId == time.buildingId);
+                    if (station == null) continue;
+                    var state = waveState?.WorkerAllocationEnabled == true && time.catchingUp
+                        ? ServiceQueueState.Recovering : ServiceQueueState.Normal;
+                    station.queue.Restore(time.seconds, state, station.waiting.Count);
+                }
             ActivateWave(wave.waveId, incoming);
             return true;
         }

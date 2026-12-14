@@ -135,7 +135,7 @@ namespace ParadiseTycoon.WaveResults
                 return byImpact != 0 ? byImpact : StringComparer.Ordinal.Compare(a.Stats.ServiceId, b.Stats.ServiceId);
             });
             return new WaveResult(summary.WaveId, requested, completed, satisfaction, stars, (int)reward, services,
-                rules.CalculateReputation(stars, completed), perfect);
+                rules.CalculateReputation(stars, completed), perfect: perfect);
         }
     }
 }

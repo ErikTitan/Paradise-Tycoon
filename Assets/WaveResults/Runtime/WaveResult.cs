@@ -27,7 +27,7 @@ namespace ParadiseTycoon.WaveResults
             if (double.IsNaN(completedRequestWaitSeconds) || double.IsInfinity(completedRequestWaitSeconds)
                 || completedRequestWaitSeconds < 0 || (completedCount == 0 && completedRequestWaitSeconds != 0))
                 throw new ArgumentOutOfRangeException(nameof(completedRequestWaitSeconds));
-            if (!double.IsFinite(queueSeconds) || queueSeconds < 0 || queueSeconds > completedRequestWaitSeconds)
+            if (!double.IsFinite(queueSeconds) || queueSeconds < 0)
                 throw new ArgumentOutOfRangeException(nameof(queueSeconds));
             QueueSeconds = queueSeconds;
             ServiceId = serviceId;
@@ -94,13 +94,17 @@ namespace ParadiseTycoon.WaveResults
         public int Stars { get; }
         public int Coins { get; }
         public int Reputation { get; }
+        public int Energy { get; }
         /// <summary>Every request was seated within the grace period; the tier above 5★.</summary>
         public bool IsPerfect { get; }
         public ReadOnlyCollection<ServiceRating> ServicesByImpact { get; }
         public ServiceWaveStats LongestQueue { get; }
 
+        internal WaveResult WithEnergy(int energy) => new WaveResult(WaveId, RequestedCount, CompletedCount,
+            Satisfaction, Stars, Coins, new List<ServiceRating>(ServicesByImpact), Reputation, energy, IsPerfect);
+
         internal WaveResult(string waveId, int requested, int completed, double satisfaction,
-            int stars, int coins, List<ServiceRating> services, int reputation = 0, bool perfect = false)
+            int stars, int coins, List<ServiceRating> services, int reputation = 0, int energy = 0, bool perfect = false)
         {
             IsPerfect = perfect;
             WaveId = waveId;
@@ -110,6 +114,7 @@ namespace ParadiseTycoon.WaveResults
             Stars = stars;
             Coins = coins;
             Reputation = reputation;
+            Energy = energy;
             ServicesByImpact = services.AsReadOnly();
             foreach (var service in services)
             {

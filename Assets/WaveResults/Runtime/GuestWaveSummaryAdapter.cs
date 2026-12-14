@@ -38,11 +38,25 @@ namespace ParadiseTycoon.WaveResults
                     return byGuest != 0 ? byGuest : a.RequestIndex.CompareTo(b.RequestIndex);
                 });
                 double wait = 0;
+                double queueDuration = 0;
+                foreach (var request in entry.Value)
+                {
+                    if (!double.IsFinite(request.QueueDurationSeconds) || request.QueueDurationSeconds < 0)
+                        throw new ArgumentException("Queue duration must be finite and nonnegative.");
+                    queueDuration = Math.Max(queueDuration, request.QueueDurationSeconds);
+                }
                 foreach (var request in entry.Value) wait += request.WaitSeconds;
+                if (queueSeconds != null)
+                {
+                    double measured = queueSeconds(entry.Key);
+                    if (!double.IsFinite(measured) || measured < 0)
+                        throw new ArgumentException("Queue duration must be finite and nonnegative.");
+                    queueDuration = measured;
+                }
                 string name = serviceName?.Invoke(entry.Key);
                 services.Add(new ServiceWaveStats(entry.Key,
                     string.IsNullOrWhiteSpace(name) ? entry.Key : name,
-                    entry.Value.Count, entry.Value.Count, wait, Math.Min(wait, queueSeconds?.Invoke(entry.Key) ?? 0),
+                    entry.Value.Count, entry.Value.Count, wait, queueDuration,
                     entry.Value.Select(request => (double)request.WaitSeconds)));
             }
             return new WaveSummary(waveId, services);

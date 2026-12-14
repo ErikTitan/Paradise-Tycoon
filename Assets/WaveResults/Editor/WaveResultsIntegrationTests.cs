@@ -20,6 +20,47 @@ namespace ParadiseTycoon.WaveResults.Editor
     public sealed class WaveResultsIntegrationTests
     {
         [Test]
+        public void QueueDurationCountsTimeOnceAndRecoversAfterWorkerMove()
+        {
+            var queue = new ServiceQueueTracker();
+            queue.Advance(3, 0);
+            queue.Advance(2, 3);
+            queue.Advance(4, 1);
+            Assert.That(queue.DurationSeconds, Is.EqualTo(6));
+            queue.Observe(3, 2);
+            Assert.That(queue.State, Is.EqualTo(ServiceQueueState.Overloaded));
+            queue.WorkerArrived();
+            queue.Observe(3, 2);
+            Assert.That(queue.State, Is.EqualTo(ServiceQueueState.Recovering));
+            var restored = new ServiceQueueTracker();
+            restored.Restore(queue.DurationSeconds, queue.State, 3);
+            restored.Observe(3, 2);
+            Assert.That(restored.State, Is.EqualTo(ServiceQueueState.Recovering));
+            restored.Observe(4, 2);
+            Assert.That(restored.State, Is.EqualTo(ServiceQueueState.Overloaded));
+            restored.Observe(0, 2);
+            Assert.That(restored.State, Is.EqualTo(ServiceQueueState.Normal));
+        }
+
+        [Test]
+        public void LongestQueueIsIndependentOfSatisfactionLossAndTiesAreStable()
+        {
+            var summary = new WaveSummary("queue-test", new[] {
+                new ServiceWaveStats("a", "A", 10, 10, 12, 12),
+                new ServiceWaveStats("b", "B", 10, 10, 600, 2),
+                new ServiceWaveStats("c", "C", 10, 10, 12, 12)
+            });
+            var result = WaveRatingCalculator.Evaluate(summary, new WaveRatingRules());
+            Assert.That(result.ServicesByImpact[0].Stats.ServiceId, Is.EqualTo("b"));
+            Assert.That(result.LongestQueue.ServiceId, Is.EqualTo("a"));
+            Assert.That(result.LongestQueue.QueueSeconds, Is.EqualTo(12));
+            var empty = WaveRatingCalculator.Evaluate(new WaveSummary("no-queue", new[] {
+                new ServiceWaveStats("a", "A", 1, 1, 0)
+            }), new WaveRatingRules());
+            Assert.That(empty.LongestQueue, Is.Null);
+        }
+
+        [Test]
         public void CalculationAndDuplicateDeliveryChecks() => Assert.That(WaveResultsChecks.Run(), Is.GreaterThan(400));
 
         [UnityTest]
@@ -42,7 +83,9 @@ namespace ParadiseTycoon.WaveResults.Editor
                 var roots = loaded.GetRootGameObjects();
                 T Find<T>() where T : Component => roots.SelectMany(root => root.GetComponentsInChildren<T>(true)).Single();
                 buildings = roots.SelectMany(root => root.GetComponentsInChildren<ResortBuilding>(true)).ToArray();
-                state = new ResortGameState(directory, buildings, 10000, new ResortEconomySettings());
+                var progression = Resources.Load<ResortProgressionSettings>("ResortProgressionSettings");
+                state = new ResortGameState(directory, buildings, 10000, new ResortEconomySettings(), progression,
+                    prototypeUnlocks: progression.prototypeUnlocks, workerAllocationEnabled: progression.workerAllocationEnabled);
                 Find<BuildingUpgradeController>().BindState(state);
                 guests = Find<GuestServiceController>();
                 ships = Find<ShipWaveController>();
@@ -59,6 +102,14 @@ namespace ParadiseTycoon.WaveResults.Editor
                 yield return null;
                 var results = guests.GetComponent<WaveResultsController>();
                 Assert.That(results, Is.Not.Null);
+                Assert.That(state.WorkerAllocationEnabled, Is.False);
+                Assert.That(state.ManagerSpeedMultiplier, Is.EqualTo(1.2f).Within(.0001));
+                Assert.That(scene.GetRootGameObjects().SelectMany(root => root.GetComponentsInChildren<WorkerBadge>(true)), Is.Empty);
+                var speedMethod = typeof(GuestServiceController).GetMethod("ServiceSpeed",
+                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+                foreach (string service in new[] { "hotel", "restaurant", "beach_bar" })
+                    Assert.That((float)speedMethod.Invoke(guests, new object[] { service }),
+                        Is.EqualTo(state.ManagerSpeedMultiplier).Within(.0001));
                 var settings = Resources.Load<WaveResultsSettings>("WaveResultsSettings");
                 Assert.That(settings, Is.Not.Null);
                 Assert.That(settings.successfulWave, Is.Not.Null);
@@ -66,6 +117,7 @@ namespace ParadiseTycoon.WaveResults.Editor
                 {
                     int before = state.Coins;
                     int reputationBefore = state.Reputation;
+                    int energyBefore = state.Energy;
                     string id = ships.CurrentOffer.WaveId;
                     Assert.That(ships.Accept(), Is.True);
                     boat.Complete();
@@ -80,6 +132,8 @@ namespace ParadiseTycoon.WaveResults.Editor
                     Assert.That(state.Coins, Is.EqualTo(before + expected.Coins));
                     Assert.That(state.Reputation, Is.EqualTo(reputationBefore + expected.Reputation));
                     Assert.That(results.Current.Reputation, Is.EqualTo(expected.Reputation));
+                    Assert.That(results.Current.Energy, Is.EqualTo(Math.Min(state.EnergySettings.waveReward, state.MaxEnergy - energyBefore)));
+                    Assert.That(state.Energy, Is.EqualTo(energyBefore + results.Current.Energy));
                     Assert.That(state.CompletedWaves, Is.EqualTo(wave));
                     Assert.That(hud.CoinsText, Is.EqualTo(state.Coins.ToString("N0", CultureInfo.GetCultureInfo("sk-SK"))));
                     results.RetryPendingResult();
@@ -88,6 +142,8 @@ namespace ParadiseTycoon.WaveResults.Editor
                     Assert.That(state.Coins, Is.EqualTo(before + expected.Coins));
                     Assert.That(state.Reputation, Is.EqualTo(reputationBefore + expected.Reputation));
                     Assert.That(results.Current.Reputation, Is.EqualTo(expected.Reputation));
+                    Assert.That(results.Current.Energy, Is.EqualTo(Math.Min(state.EnergySettings.waveReward, state.MaxEnergy - energyBefore)));
+                    Assert.That(state.Energy, Is.EqualTo(energyBefore + results.Current.Energy));
                     var loaded = new ResortGameState(directory, buildings, 10000, new ResortEconomySettings());
                     Assert.That(loaded.Coins, Is.EqualTo(state.Coins));
                     Assert.That(loaded.Reputation, Is.EqualTo(state.Reputation));
@@ -109,7 +165,7 @@ namespace ParadiseTycoon.WaveResults.Editor
                 FinishService(guests);
                 Assert.That(results.Current.Satisfaction, Is.LessThan(1));
                 Assert.That(results.Current.ServicesByImpact[0].Stats.ServiceId, Is.EqualTo("hotel"));
-                Assert.That(results.Current.ServicesByImpact[0].AverageWaitSeconds, Is.GreaterThan(settings.rating.PatienceGraceSeconds));
+                Assert.That(results.Current.ServicesByImpact[0].Stats.RequestWaitSeconds.Max(), Is.GreaterThan(settings.rating.PatienceGraceSeconds));
                 var panel = UnityEngine.Object.FindObjectsByType<WaveResultsPanel>().Single(p => p.IsVisible);
                 var suggestion = panel.GetComponentsInChildren<Text>().Single(t => t.name == "UpgradeSuggestion");
                 var detail = panel.GetComponentsInChildren<Button>().Single(b => b.name == "UpgradeDetails");

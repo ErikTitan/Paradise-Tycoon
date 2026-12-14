@@ -114,7 +114,7 @@ namespace ParadiseTycoon.GameState.Editor
                     yield return null;
                     Assert.That(guests.IsRunning, Is.True);
                     Assert.That(buy.interactable, Is.False, "Keep the lock at docking and during service.");
-                    Assert.That(feedback.text, Does.Contain("medzi vlnami"));
+                    Assert.That(feedback.text, Is.Empty);
                     buy.OnPointerClick(pointer);
                     Assert.That(state.Coins, Is.EqualTo(before));
                     Assert.That(hotel.Level, Is.EqualTo(wave + 1));
