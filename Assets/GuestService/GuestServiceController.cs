@@ -134,6 +134,7 @@ namespace ParadiseTycoon.Guests
         // Guests still waiting on the docked ship have a departure delay left (SCRUM-236).
         public int GuestsOffShip => guests.Count(guest => guest.returned || guest.departureDelay <= 0);
         public bool AllGuestsOffShip => IsRunning && GuestsOffShip == guests.Count;
+        public int GuestCount => guests.Count;
         public string WaveId { get; private set; }
         internal bool ApplicationSuspended { get; set; }
         // Optional multiplier applied in addition to staffing.
@@ -202,6 +203,62 @@ namespace ParadiseTycoon.Guests
                 Send(guest, harbor.position);
             }
             ActivateWave(waveId, incoming);
+            return true;
+        }
+
+        /// <summary>
+        /// SCRUM-227: extra guests join the wave in progress. They leave the ship one after another over
+        /// <paramref name="spreadSeconds"/> and are served and rated like everyone else. Returns false and changes
+        /// nothing when the extended wave cannot be saved.
+        /// </summary>
+        internal bool TryAddRushGuests(IReadOnlyList<AcceptedGuest> extra, float spreadSeconds)
+        {
+            if (!IsRunning || finalRequests != null || waveState == null || ApplicationSuspended || Time.timeScale <= 0 ||
+                extra == null || extra.Count == 0 || !float.IsFinite(spreadSeconds) || spreadSeconds < 0) return false;
+            var lookup = stations.ToDictionary(s => s.building.BuildingId, StringComparer.Ordinal);
+            var ids = new HashSet<string>(guests.Select(guest => guest.id), StringComparer.Ordinal);
+            var added = new List<Guest>(extra.Count);
+            foreach (var passenger in extra)
+            {
+                if (passenger == null || string.IsNullOrWhiteSpace(passenger.guestId) || !ids.Add(passenger.guestId) ||
+                    passenger.serviceIds == null || passenger.serviceIds.Length == 0) return false;
+                var requests = new List<Request>();
+                foreach (string id in passenger.serviceIds)
+                {
+                    if (string.IsNullOrEmpty(id) || !lookup.TryGetValue(id, out var station) ||
+                        station.building.CurrentService == null) return false;
+                    requests.Add(new Request { station = station });
+                }
+                added.Add(new Guest { id = passenger.guestId, requests = requests.ToArray() });
+            }
+
+            float interval = added.Count > 1 ? spreadSeconds / (added.Count - 1) : 0;
+            for (int i = 0; i < added.Count; i++)
+            {
+                var guest = added[i];
+                guest.sprite = CreateView(guest.id);
+                guest.sprite.enabled = false;
+                guest.departureDelay = i * interval;
+                Send(guest, harbor.position);
+                foreach (var request in guest.requests) request.station.total++;
+                guests.Add(guest);
+            }
+            var copies = extra.Select(passenger => new AcceptedGuest
+            {
+                guestId = passenger.guestId, serviceIds = (string[])passenger.serviceIds.Clone()
+            }).ToArray();
+            var progress = CaptureProgress(out var queueTimes);
+            if (!waveState.TryAddRushGuests(WaveId, copies, progress, queueTimes))
+            {
+                foreach (var guest in added)
+                {
+                    guests.Remove(guest);
+                    foreach (var request in guest.requests) request.station.total--;
+                    Destroy(guest.sprite.transform.parent.gameObject);
+                }
+                return false;
+            }
+            Refresh();
             return true;
         }
 
