@@ -145,6 +145,9 @@ namespace ParadiseTycoon.Guests
             if (upgrades != null) upgrades.GuestService = this;
         }
 
+        /// <summary>How long the guests of a prototype ship take to leave it (SCRUM-239 forecast).</summary>
+        internal float PrototypeDisembarkSeconds => prototypeDisembarkSeconds;
+
         internal float ServiceSpeed(string buildingId)
         {
             var state = waveState ?? upgrades?.GameState;

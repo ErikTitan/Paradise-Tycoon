@@ -41,6 +41,11 @@ namespace ParadiseTycoon.Ship
         [SerializeField, Min(0)] float rushSeconds = 10;
         [Tooltip("Target when workers are off. With workers on, the rush always hits the building without a worker.")]
         [SerializeField] string rushFallbackService = "beach_bar";
+        [Header("Queue forecast (SCRUM-239)")]
+        [Tooltip("Seconds added to the arrival for walking between services before the forecast compares demand.")]
+        [SerializeField, Min(0)] float forecastWalkSeconds = 10;
+        [Tooltip("Share of a building's capacity at which the offer warns about a queue. 1 = just enough.")]
+        [SerializeField, Min(.01f)] float forecastWarningLoad = 1;
         SuddenRushPanel rushPanel;
         float nextRushAttempt;
 
@@ -119,6 +124,7 @@ namespace ParadiseTycoon.Ship
             {
                 upgrades.OfferPanel = (RectTransform)panel.transform;
                 upgrades.ServicePurchased += RefreshOfferAfterPurchase;
+                upgrades.ServiceCapacityChanged += RefreshForecast;
             }
             panel.Bind(() => Accept(), () => Reject());
             rushPanel = SuddenRushPanel.Create();
@@ -150,7 +156,11 @@ namespace ParadiseTycoon.Ship
         {
             if (guestService != null) guestService.WaveCompleted -= OnWaveCompleted;
             if (pauseMenu != null) pauseMenu.Paused -= SaveActiveWave;
-            if (upgrades != null) upgrades.ServicePurchased -= RefreshOfferAfterPurchase;
+            if (upgrades != null)
+            {
+                upgrades.ServicePurchased -= RefreshOfferAfterPurchase;
+                upgrades.ServiceCapacityChanged -= RefreshForecast;
+            }
             if (rushPanel != null) Destroy(rushPanel.gameObject);
         }
 
@@ -358,6 +368,36 @@ namespace ParadiseTycoon.Ship
         // An offer already on screen is replaced, so the player sees the new service before accepting (SCRUM-173).
         // The panel marks it as new; the HUD keeps the purchase message. During results or while the ship leaves,
         // the next offer is created afterwards and includes it anyway.
+        /// <summary>
+        /// SCRUM-239: true when the offered requests for a service are more than its building can take while the guests
+        /// arrive, at its current level and staffing.
+        /// </summary>
+        public bool QueueLikely(string serviceId) => ForecastLoad(serviceId) >= forecastWarningLoad;
+
+        /// <summary>
+        /// Offered requests for a service divided by what its building can take while the guests arrive:
+        /// 1 means just enough. 0 without an offer or requests for that service.
+        /// </summary>
+        public double ForecastLoad(string serviceId)
+        {
+            var offer = CurrentOffer;
+            if (offer == null) return 0;
+            int requests = offer.RequestsPerService.Where(entry => entry.Key == serviceId).Sum(entry => entry.Value);
+            var level = buildings.FirstOrDefault(b => b != null && b.BuildingId == serviceId)?.CurrentService;
+            if (requests == 0 || level == null) return 0;
+            float arrival = guestService.PrototypeDisembarkSeconds + forecastWalkSeconds;
+            double servable = ShipQueueForecast.Servable(level.Capacity, level.SecondsPerRequest,
+                guestService.ServiceSpeed(serviceId), arrival);
+            return ShipQueueForecast.Load(requests, servable);
+        }
+
+        // SCRUM-239: an upgrade or a worker move changes the forecast, never the ship: same passengers, same requests.
+        void RefreshForecast()
+        {
+            if (State == ShipWaveState.Offered && CurrentOffer != null && !AwaitingResultAcknowledgement)
+                panel.Show(CurrentOffer, DisplayName, IntroducedServiceId, QueueLikely);
+        }
+
         void RefreshOfferAfterPurchase()
         {
             if (State is ShipWaveState.Offered or ShipWaveState.WaitingForServices) NextOffer();
@@ -399,7 +439,7 @@ namespace ParadiseTycoon.Ship
             else
             {
                 State = ShipWaveState.Offered;
-                panel.Show(CurrentOffer, DisplayName, IntroducedServiceId);
+                panel.Show(CurrentOffer, DisplayName, IntroducedServiceId, QueueLikely);
             }
             OfferChanged?.Invoke(CurrentOffer);
         }
