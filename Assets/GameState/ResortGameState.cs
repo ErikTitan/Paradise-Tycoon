@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using ParadiseTycoon.Buildings;
+using ParadiseTycoon.Guests;
 using UnityEngine;
 
 namespace ParadiseTycoon.GameState
@@ -85,6 +86,8 @@ namespace ParadiseTycoon.GameState
         public int CompletedWaves => current.completedWaveIds.Length;
         public string ActiveWaveId { get; private set; }
         internal ActiveWaveSave? SavedWave => current.activeWave.waveNumber > 0 ? current.activeWave : null;
+        /// <summary>The sudden rush already joined the wave in progress (SCRUM-227).</summary>
+        public bool RushDone => current.activeWave.waveNumber > 0 && current.activeWave.rushDone;
         public bool IsWaveActive => ActiveWaveId != null || SavedWave.HasValue || externalWaveActive;
         public string SaveError { get; private set; }
 
@@ -378,6 +381,29 @@ namespace ParadiseTycoon.GameState
             int count = next.activeWave.boosts?.Length ?? 0;
             Array.Resize(ref next.activeWave.boosts, count + 1);
             next.activeWave.boosts[count] = new ServiceBoost { buildingId = buildingId, secondsLeft = EnergySettings.duration };
+            return IsValidActiveWave(next.activeWave, next.completedWaveIds) && Commit(next);
+        }
+
+        /// <summary>
+        /// SCRUM-227: adds the rush guests to the wave in progress. The new passengers, every guest's position and the
+        /// rush flag are saved together, so a restart keeps the extra guests and never starts a second rush.
+        /// </summary>
+        internal bool TryAddRushGuests(string waveId, AcceptedGuest[] extra, GuestProgress[] guests, ServiceQueueTime[] queueTimes)
+        {
+            var wave = current.activeWave;
+            if (waveId == null || waveId != ActiveWaveId || wave.waveId != waveId || wave.rushDone ||
+                extra == null || extra.Length == 0 || guests == null || wave.passengers == null ||
+                guests.Length != wave.passengers.Length + extra.Length) return false;
+
+            var next = current.Copy();
+            var passengers = new AcceptedGuest[wave.passengers.Length + extra.Length];
+            wave.passengers.CopyTo(passengers, 0);
+            extra.CopyTo(passengers, wave.passengers.Length);
+            next.activeWave.passengers = passengers;
+            next.activeWave.arrivalProgress = 1;
+            next.activeWave.guests = guests;
+            next.activeWave.queueTimes = queueTimes;
+            next.activeWave.rushDone = true;
             return IsValidActiveWave(next.activeWave, next.completedWaveIds) && Commit(next);
         }
 

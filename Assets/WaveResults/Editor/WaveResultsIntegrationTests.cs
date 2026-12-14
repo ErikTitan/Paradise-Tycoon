@@ -161,6 +161,9 @@ namespace ParadiseTycoon.WaveResults.Editor
                 var passengers = Enumerable.Range(1, 80).Select(index => new AcceptedGuest {
                     guestId = "overload-" + index, serviceIds = new[] { "hotel" }
                 }).ToArray();
+                var overloadArrival = new UnityEditor.SerializedObject(guests);
+                overloadArrival.FindProperty("prototypeDisembarkSeconds").floatValue = 0;
+                overloadArrival.ApplyModifiedPropertiesWithoutUndo();
                 Assert.That(guests.TryStartWave("overload-test", passengers), Is.True);
                 FinishService(guests);
                 Assert.That(results.Current.Satisfaction, Is.LessThan(1));
@@ -296,6 +299,7 @@ namespace ParadiseTycoon.WaveResults.Editor
                     float voyage = length / new UnityEditor.SerializedObject(boat).FindProperty("speed").floatValue;
                     float firstTwoSeconds = 0;
                     int upgradesBought = 0;
+                    bool fiveStarsWithoutEnergy = false;
                     for (int wave = 1; wave <= 8; wave++)
                     {
                         guests.enabled = true;
@@ -315,15 +319,19 @@ namespace ParadiseTycoon.WaveResults.Editor
                         for (int step = 0; step < 30000 && guests.IsRunning; step++)
                         {
                             guests.SendMessage("Advance", .1f);
+                            ships.SendMessage("Update");
                             seconds += .1f;
                         }
                         Assert.That(guests.IsRunning, Is.False);
                         Assert.That(results.Current, Is.Not.Null);
-                        Assert.That(results.Current.CompletedCount, Is.EqualTo(requestCount));
+                        int expectedRequests = requestCount + (wave == 2 ? 6 : 0);
+                        Assert.That(results.Current.CompletedCount, Is.EqualTo(expectedRequests));
+                        if (wave == 2) Assert.That(ships.RushServiceId, Is.Not.Null);
                         Assert.That(state.Energy, Is.Zero);
                         Assert.That(state.Coins, Is.EqualTo(before + results.Current.Coins));
                         if (wave <= 2) firstTwoSeconds += seconds + 2 * voyage;
                         int stars = results.Current.Stars;
+                        fiveStarsWithoutEnergy |= upgradesBought > 0 && stars == 5;
                         TestContext.WriteLine($"BALANCE delayed={delayed} seed={seed} wave={wave} requests={requestCount} stars={stars} reward={results.Current.Coins} coins={state.Coins} serviceSeconds={seconds:0.0}");
                         boat.Complete();
                         results.ReturnToIsland();
@@ -348,7 +356,10 @@ namespace ParadiseTycoon.WaveResults.Editor
                             Assert.That(restored.GetBuildingLevel(building.BuildingId, 0), Is.EqualTo(state.GetBuildingLevel(building.BuildingId, 0)));
                     }
                     TestContext.WriteLine($"PACE delayed={delayed} seed={seed} firstTwoSeconds={firstTwoSeconds:0.0} upgrades={upgradesBought}");
+                    Assert.That(fiveStarsWithoutEnergy, Is.True, "An upgraded resort must reach five stars without energy.");
                     if (upgradesBought < 1) failures.Add($"Seed {seed}: no affordable upgrade.");
+                    if (firstTwoSeconds < 180 || firstTwoSeconds > 420)
+                        failures.Add($"Seed {seed}: first two waves took {firstTwoSeconds:0.0}s, expected 180–420s.");
                 }
                 finally
                 {

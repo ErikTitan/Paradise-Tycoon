@@ -3602,6 +3602,10 @@ MonoBehaviour:
   minGuests: 3
   maxGuests: 6
   maxRequestsPerGuest: 2
+  rushWave: 2
+  rushGuests: 6
+  rushSeconds: 10
+  rushFallbackService: beach_bar
   scriptedWaves: 1
   waves:
   - guests: 12
@@ -5029,6 +5033,7 @@ MonoBehaviour:
   - {fileID: 7320193340824088572, guid: c7ada429fc051494b8a93184ba180c58, type: 3}
   progressPanel: {fileID: 652290008}
   walkSpeed: 3.2
+  prototypeDisembarkSeconds: 65
   overloadThreshold: 2
   coinsPerCompletedRequest: 100
 --- !u!1 &1894390280

@@ -33,6 +33,16 @@ namespace ParadiseTycoon.Ship
         [Tooltip("Prototype (SCRUM-195): ships follow the wave table below instead of random sizes. After the last row the finale repeats.")]
         [SerializeField] bool scriptedWaves = true;
         [SerializeField] ScriptedWave[] waves = ScriptedWave.PrototypeTable();
+        [Header("Sudden rush (SCRUM-227, build document §4.6)")]
+        [Tooltip("Scripted wave with the rush; 0 turns it off. Never a wave that debuts a new service.")]
+        [SerializeField, Min(0)] int rushWave = 2;
+        [SerializeField, Min(1)] int rushGuests = 6;
+        [Tooltip("The rush guests leave the ship over this many seconds.")]
+        [SerializeField, Min(0)] float rushSeconds = 10;
+        [Tooltip("Target when workers are off. With workers on, the rush always hits the building without a worker.")]
+        [SerializeField] string rushFallbackService = "beach_bar";
+        SuddenRushPanel rushPanel;
+        float nextRushAttempt;
 
         ShipOfferGenerator generator;
         PauseMenuController pauseMenu;
@@ -53,6 +63,8 @@ namespace ParadiseTycoon.Ship
         public bool IsWaveActive => State is ShipWaveState.Arriving or ShipWaveState.Docked or ShipWaveState.Running;
         public event Action<ShipWaveState> StateChanged;
         public ShipOffer CurrentOffer { get; private set; }
+        /// <summary>Service hit by the sudden rush in this session, or null before the rush.</summary>
+        public string RushServiceId { get; private set; }
         /// <summary>
         /// The newly bought service this offer introduces at a lower demand (SCRUM-174), or null for an ordinary offer.
         /// Rejecting keeps the introduction for the next offer; only accepting a ship uses it up.
@@ -109,6 +121,10 @@ namespace ParadiseTycoon.Ship
                 upgrades.ServicePurchased += RefreshOfferAfterPurchase;
             }
             panel.Bind(() => Accept(), () => Reject());
+            rushPanel = SuddenRushPanel.Create();
+            rushPanel.BoostRequested += BoostRush;
+            rushPanel.MoveWorkerRequested += MoveWorkerToRush;
+            rushPanel.IgnoreRequested += rushPanel.Hide;
             // Build the first offer from restored ownership even if this Start runs before upgrades.Start.
             var progress = SavedProgress;
             if (progress != null) upgrades.ApplyBuildingLevels();
@@ -135,6 +151,7 @@ namespace ParadiseTycoon.Ship
             if (guestService != null) guestService.WaveCompleted -= OnWaveCompleted;
             if (pauseMenu != null) pauseMenu.Paused -= SaveActiveWave;
             if (upgrades != null) upgrades.ServicePurchased -= RefreshOfferAfterPurchase;
+            if (rushPanel != null) Destroy(rushPanel.gameObject);
         }
 
         void Update()
@@ -149,6 +166,78 @@ namespace ParadiseTycoon.Ship
                 arrivalAnnounced = true;
                 Status("Všetci hostia sú na ostrove.");
             }
+            if (State == ShipWaveState.Running) TryStartRush();
+        }
+
+        // SCRUM-227: once, in the scripted rush wave, when half of the guests are off the ship. The trigger depends only on
+        // saved guest positions, so a wave restored after a restart starts the rush at the same point, and only once.
+        void TryStartRush()
+        {
+            var progress = SavedProgress;
+            if (rushWave <= 0 || ScriptedWaveCount == 0 || Time.unscaledTime < nextRushAttempt ||
+                progress?.SavedWave is not ActiveWaveSave saved || saved.rushDone || saved.waveNumber != rushWave ||
+                !guestService.IsRunning || guestService.GuestCount == 0 ||
+                guestService.GuestsOffShip * 2 < guestService.GuestCount) return;
+            string target = RushTarget(progress);
+            if (target == null) return;
+            var extra = Enumerable.Range(1, rushGuests).Select(n => new AcceptedGuest
+            {
+                guestId = $"{saved.waveId}-rush-{n}", serviceIds = new[] { target }
+            }).ToArray();
+            if (!guestService.TryAddRushGuests(extra, rushSeconds))
+            {
+                nextRushAttempt = Time.unscaledTime + 2;
+                return;
+            }
+            RushServiceId = target;
+            string name = RushBuilding?.DisplayName ?? DisplayName(target);
+            bool workerHint = progress.WorkerAllocationEnabled && !progress.HasWorker(target);
+            rushPanel.Show(name, workerHint, progress.EnergySettings.cost, CanBoostRush());
+            Status($"Nával hostí: {name}!");
+        }
+
+        // The building without a worker, so moving a worker there is always possible. Workers off: the fallback service.
+        string RushTarget(ResortGameState progress)
+        {
+            var owned = AvailableServices();
+            if (progress.WorkerAllocationEnabled)
+            {
+                string empty = owned.FirstOrDefault(id => !progress.HasWorker(id));
+                if (empty != null) return empty;
+            }
+            return owned.Contains(rushFallbackService) ? rushFallbackService : owned.FirstOrDefault();
+        }
+
+        ResortBuilding RushBuilding => buildings.FirstOrDefault(b => b != null && b.BuildingId == RushServiceId);
+
+        bool CanBoostRush()
+        {
+            var progress = SavedProgress;
+            var building = RushBuilding;
+            return progress != null && building != null && guestService.CanBoost(building) &&
+                progress.Energy >= progress.EnergySettings.cost && !progress.GetBoost(building.BuildingId).HasValue;
+        }
+
+        void BoostRush()
+        {
+            PauseMenuController.Instance?.PlayClick();
+            var building = RushBuilding;
+            if (building != null && CanBoostRush() && guestService.TryBoost(building))
+            {
+                rushPanel.Hide();
+                Status($"{building.DisplayName} je zrýchlený.");
+                return;
+            }
+            rushPanel.SetBoostAvailable(false);
+            Status("Zrýchlenie teraz nejde. Nával sa obslúži aj bez energie.");
+        }
+
+        void MoveWorkerToRush()
+        {
+            PauseMenuController.Instance?.PlayClick();
+            rushPanel.Hide();
+            var building = RushBuilding;
+            if (building != null) Status($"Ťukni na pracovníka na inej budove a potom na {building.DisplayName}.");
         }
 
         public bool Accept()
@@ -261,6 +350,7 @@ namespace ParadiseTycoon.Ship
 
         void Leave()
         {
+            if (rushPanel != null) rushPanel.Hide();
             State = ShipWaveState.Departing;
             ship.Depart(NextOffer);
         }
