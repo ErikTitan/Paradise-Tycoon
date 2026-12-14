@@ -134,6 +134,25 @@ namespace ParadiseTycoon.GameState.Editor
         }
 
         [Test]
+        public void EnergyRewardIsCappedAtomicAndRestoredWithoutDuplication()
+        {
+            var state = new ResortGameState(directory, buildings, 100,
+                new ResortEconomySettings { startingEnergy = 98, maxEnergy = 100 });
+            Assert.That(state.TryBeginWave("energy-test"), Is.True);
+            Assert.That(state.TryCompleteWave("energy-test", 10, 2, 5), Is.True);
+            Assert.That(state.Energy, Is.EqualTo(100));
+            Assert.That(state.GrantedEnergy("energy-test"), Is.EqualTo(2));
+            Assert.That(state.TryCompleteWave("energy-test", 10, 2, 5), Is.False);
+            var restored = Open();
+            Assert.That(restored.Energy, Is.EqualTo(100));
+            Assert.That(restored.GrantedEnergy("energy-test"), Is.EqualTo(2));
+            Assert.That(restored.TryBeginWave("energy-test"), Is.False);
+            Assert.That(restored.TryBeginWave("full-energy"), Is.True);
+            Assert.That(restored.TryCompleteWave("full-energy", 0, 0, 5), Is.True);
+            Assert.That(restored.GrantedEnergy("full-energy"), Is.Zero);
+        }
+
+        [Test]
         public void SavedCurrenciesTakePrecedenceOverNewGameDefaults()
         {
             var settings = new ResortEconomySettings { startingEnergy = 27, maxEnergy = 60, startingGems = 11 };

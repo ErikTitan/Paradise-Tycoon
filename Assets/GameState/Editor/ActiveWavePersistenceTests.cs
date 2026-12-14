@@ -46,7 +46,7 @@ namespace ParadiseTycoon.GameState.Editor
                 var roots = scene.GetRootGameObjects();
                 T Find<T>() where T : Component => roots.SelectMany(root => root.GetComponentsInChildren<T>(true)).Single();
                 var buildings = roots.SelectMany(root => root.GetComponentsInChildren<ResortBuilding>(true)).ToArray();
-                state = new ResortGameState(directory, buildings, 10000, new ResortEconomySettings { startingEnergy = 6 });
+                state = new ResortGameState(directory, buildings, 10000, new ResortEconomySettings { startingEnergy = 40 });
                 upgrades = Find<BuildingUpgradeController>();
                 upgrades.BindState(state);
                 panel = Find<BuildingUpgradePanel>();
@@ -130,13 +130,13 @@ namespace ParadiseTycoon.GameState.Editor
                 Assert.That(guests.GetQueueSeconds("hotel"), Is.EqualTo(queued + .25f).Within(.0001f));
 
                 upgrades.SendMessage("Open", hotel);
-                Assert.That(Label("CurrentHeading"), Does.Contain("+25 %"));
+                Assert.That(Label("CurrentHeading"), Does.Not.Contain("Manažér"));
                 Assert.That(Label("Current"), Does.Contain("4,8 s"));
-                Assert.That(Label("Price"), Does.Contain("Cena 3"));
+                Assert.That(Label("Price"), Does.Contain("Cena: 20"));
                 Assert.That(Boost().interactable, Is.True);
                 Boost().onClick.Invoke();
                 Boost().onClick.Invoke();
-                Assert.That(state.Energy, Is.EqualTo(3), "Two taps must only charge once.");
+                Assert.That(state.Energy, Is.EqualTo(20), "Two taps must only charge once.");
                 Assert.That(Boost().interactable, Is.False);
                 Assert.That(Label("Current"), Does.Contain("2,4 s"));
                 Assert.That(Label("Next"), Does.Contain("15 s"));
@@ -148,7 +148,7 @@ namespace ParadiseTycoon.GameState.Editor
                 Assert.That(state.Energy, Is.Zero);
                 upgrades.SendMessage("Open", others[1]);
                 Assert.That(Boost().interactable, Is.False);
-                Assert.That(Label("Feedback"), Does.Contain("Chýbajúca energia: 3"));
+                Assert.That(Label("Feedback"), Is.Empty);
                 guests.SendMessage("Advance", .25f);
 
                 ships.SendMessage("OnApplicationPause", true);

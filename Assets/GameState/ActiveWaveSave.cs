@@ -29,7 +29,7 @@ namespace ParadiseTycoon.GameState
     [Serializable]
     internal struct ServiceBoost
     {
-        public const int Cost = 3;
+        public const int Cost = 20;
         public const int Duration = 15;
         public const int Multiplier = 2;
         public string buildingId;

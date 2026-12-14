@@ -102,20 +102,13 @@ namespace ParadiseTycoon.WaveResults
         {
             if (calculatedResult == null || calculatedResult.WaveId != waveId)
                 calculatedResult = WaveRatingCalculator.Evaluate(
-                    GuestWaveSummaryAdapter.Create(waveId, requests, DisplayName), rules);
+                    GuestWaveSummaryAdapter.Create(waveId, requests, DisplayName, guests.GetQueueSeconds), rules);
             return calculatedResult;
         }
 
         string ProgressText()
         {
-            if (state.PrototypeUnlocks)
-            {
-                if (state.CompletedWaves < ResortGameState.PoolWave)
-                    return $"Bazén po 3. vlne   •   Dokončené vlny {state.CompletedWaves} / 3";
-                if (state.CompletedWaves < ResortGameState.BungalowWave)
-                    return $"Bungalovy po 6. vlne   •   Dokončené vlny {state.CompletedWaves} / 6";
-                return $"Dokončené vlny    {state.CompletedWaves}";
-            }
+            if (state.PrototypeUnlocks) return "";
             if (state.GetBuildingLevel("pool", 0) > 0)
                 return "Celková reputácia: " + state.Reputation;
             return state.PoolReputationMissing == 0
@@ -149,7 +142,7 @@ namespace ParadiseTycoon.WaveResults
             {
                 if (!state.HasCompletedWave(result.WaveId))
                     throw new InvalidOperationException("Wave reward has not been saved by the shared state.");
-                return result;
+                return result.WithEnergy(state.GrantedEnergy(result.WaveId));
             }
         }
     }
