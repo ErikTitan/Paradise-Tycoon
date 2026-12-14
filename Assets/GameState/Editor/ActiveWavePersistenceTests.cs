@@ -46,7 +46,7 @@ namespace ParadiseTycoon.GameState.Editor
                 var roots = scene.GetRootGameObjects();
                 T Find<T>() where T : Component => roots.SelectMany(root => root.GetComponentsInChildren<T>(true)).Single();
                 var buildings = roots.SelectMany(root => root.GetComponentsInChildren<ResortBuilding>(true)).ToArray();
-                state = new ResortGameState(directory, buildings, 10000, new ResortEconomySettings { startingEnergy = 40 });
+                state = new ResortGameState(directory, buildings, 10000, new ResortEconomySettings { startingEnergy = 6 });
                 upgrades = Find<BuildingUpgradeController>();
                 upgrades.BindState(state);
                 panel = Find<BuildingUpgradePanel>();
@@ -131,14 +131,14 @@ namespace ParadiseTycoon.GameState.Editor
 
                 upgrades.SendMessage("Open", hotel);
                 Assert.That(Label("CurrentHeading"), Does.Not.Contain("Manažér"));
-                Assert.That(Label("Current"), Does.Contain("4,8 s"));
-                Assert.That(Label("Price"), Does.Contain("Cena: 20"));
+                Assert.That(Label("Current"), Does.Contain("9,6 s"));
+                Assert.That(Label("Price"), Does.Contain("Cena: 3"));
                 Assert.That(Boost().interactable, Is.True);
                 Boost().onClick.Invoke();
                 Boost().onClick.Invoke();
-                Assert.That(state.Energy, Is.EqualTo(20), "Two taps must only charge once.");
+                Assert.That(state.Energy, Is.EqualTo(3), "Two taps must only charge once.");
                 Assert.That(Boost().interactable, Is.False);
-                Assert.That(Label("Current"), Does.Contain("2,4 s"));
+                Assert.That(Label("Current"), Does.Contain("4,8 s"));
                 Assert.That(Label("Next"), Does.Contain("15 s"));
                 var others = scene.GetRootGameObjects().SelectMany(root => root.GetComponentsInChildren<ResortBuilding>())
                     .Where(b => b != hotel && b.CurrentService != null).ToArray();
@@ -147,7 +147,9 @@ namespace ParadiseTycoon.GameState.Editor
                 Boost().onClick.Invoke();
                 Assert.That(state.Energy, Is.Zero);
                 upgrades.SendMessage("Open", others[1]);
-                Assert.That(Boost().interactable, Is.False);
+                // SCRUM-241: without energy the button offers a simulated video instead of a boost.
+                Assert.That(Boost().interactable, Is.True);
+                Assert.That(Boost().GetComponentInChildren<TMPro.TMP_Text>().text, Does.Contain("video"));
                 Assert.That(Label("Feedback"), Is.Empty);
                 guests.SendMessage("Advance", .25f);
 
@@ -184,21 +186,21 @@ namespace ParadiseTycoon.GameState.Editor
                 var serving = guests.CaptureRequests().Where(r => r.State == GuestRequestState.InService)
                     .Select(r => r.GuestId).ToArray();
                 Assert.That(serving, Is.Not.Empty);
-                guests.SendMessage("Advance", 2.25f);
+                guests.SendMessage("Advance", 4.75f);
                 Assert.That(guests.CaptureRequests().Where(r => serving.Contains(r.GuestId))
-                    .All(r => r.State == GuestRequestState.Completed), Is.True, "Hotel requests take 2.4 s at 2× speed.");
+                    .All(r => r.State == GuestRequestState.Completed), Is.True, "Hotel requests take 4.8 s at 2× speed.");
                 // Keep guests on their return route so the wave outlasts the boost on this small map.
                 var guestSettings = new SerializedObject(guests);
                 var walkSpeed = guestSettings.FindProperty("walkSpeed");
                 float normalSpeed = walkSpeed.floatValue;
                 walkSpeed.floatValue = .1f;
                 guestSettings.ApplyModifiedPropertiesWithoutUndo();
-                guests.SendMessage("Advance", 12.25f);
+                guests.SendMessage("Advance", 9.75f);
                 upgrades.SendMessage("Open", hotel);
                 Assert.That(Label("Next"), Does.Contain("1 s"));
                 guests.SendMessage("Advance", .25f);
                 upgrades.SendMessage("Open", hotel);
-                Assert.That(Label("Current"), Does.Contain("4,8 s"));
+                Assert.That(Label("Current"), Does.Contain("9,6 s"));
                 Assert.That(Label("Next"), Does.Contain("skončilo"));
                 Assert.That(Boost().interactable, Is.False);
                 walkSpeed.floatValue = normalSpeed;

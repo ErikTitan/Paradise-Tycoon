@@ -138,7 +138,9 @@ namespace ParadiseTycoon.GameState.Editor
                     yield return null;
                     yield return null;
                     Assert.That(guests.IsRunning, Is.True);
-                    for (int step = 0; step < 1200 && guests.IsRunning; step++) guests.SendMessage("Advance", .25f);
+                    // 12 s per guest and an unstaffed building at a third of the speed make later waves longer.
+                    for (int step = 0; step < 8000 && guests.IsRunning; step++) guests.SendMessage("Advance", .25f);
+                    Assert.That(guests.IsRunning, Is.False, $"Wave {wave} did not finish.");
                     boat.Complete();
                     Press(results, "ReturnToIsland");
                     if (wave != 3 && wave != 6) continue;

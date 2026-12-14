@@ -56,7 +56,8 @@ namespace ParadiseTycoon.Hud
             SetCoins(state?.Coins ?? demoCoins);
             int maximum = resort?.MaxEnergy ?? Mathf.Max(1, demoMaxEnergy);
             int energy = resort?.Energy ?? Mathf.Clamp(demoEnergy, 0, maximum);
-            energyLabel.text = energy + " / " + maximum;
+            // SCRUM-241: energy has no limit in the prototype, so only the amount is shown.
+            energyLabel.text = maximum == int.MaxValue ? energy.ToString() : energy + " / " + maximum;
             long value = resort?.ResortValue ?? Mathf.Max(0, demoResortValue);
             resortLabel.text = value.ToString("N0", CultureInfo.GetCultureInfo("sk-SK"));
         }

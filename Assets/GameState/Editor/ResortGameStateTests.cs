@@ -85,20 +85,20 @@ namespace ParadiseTycoon.GameState.Editor
             Assert.That(state.Gems, Is.Zero);
             CheckHud(10000, 3000);
 
-            Assert.That(state.TryPurchaseUpgrade("hotel", 1, 450), Is.True);
-            CheckHud(9550, 3450);
+            Assert.That(state.TryPurchaseUpgrade("hotel", 1, 500), Is.True);
+            CheckHud(9500, 3500);
             Assert.That(state.TryBeginWave("boat-1"), Is.True);
-            Assert.That(state.TryPurchaseUpgrade("restaurant", 1, 350), Is.False);
+            Assert.That(state.TryPurchaseUpgrade("restaurant", 1, 500), Is.False);
             Assert.That(state.TrySaveBetweenWaves(), Is.False);
             Assert.That(state.TryCompleteWave("wrong-boat", 100), Is.False);
             Assert.That(state.TryCompleteWave("boat-1", -1), Is.False);
             Assert.That(state.TryCompleteWave("boat-1", 200), Is.True);
             Assert.That(state.TryCompleteWave("boat-1", 200), Is.False);
-            CheckHud(9750, 3450);
+            CheckHud(9700, 3500);
 
             var restored = Open();
             hud.BindState(restored);
-            CheckHud(9750, 3450);
+            CheckHud(9700, 3500);
             Assert.That(restored.GetBuildingLevel("hotel", -1), Is.EqualTo(2));
             Assert.That(restored.IsWaveActive, Is.False);
             Assert.That(restored.CompletedWaves, Is.EqualTo(1));
@@ -113,15 +113,15 @@ namespace ParadiseTycoon.GameState.Editor
         [Test]
         public void InvalidPurchasesAndFailedWritesPreserveTheCheckpoint()
         {
-            var state = Open(350);
+            var state = Open(500);
             string original = File.ReadAllText(SavePath);
-            Assert.That(state.TryPurchaseUpgrade("hotel", 1, 450), Is.False);
+            Assert.That(state.TryPurchaseUpgrade("hotel", 1, 450), Is.False, "Wrong price.");
             Assert.That(state.TryPurchaseUpgrade("hotel", 1, 1), Is.False);
             Assert.That(state.TryPurchaseUpgrade("pool", 0, 1), Is.False);
             Assert.That(state.TryPurchaseUpgrade("restaurant", 2, 700), Is.False);
             var blocked = Directory.CreateDirectory(SavePath + ".tmp");
-            Assert.That(state.TryPurchaseUpgrade("restaurant", 1, 350), Is.False);
-            Assert.That(state.Coins, Is.EqualTo(350));
+            Assert.That(state.TryPurchaseUpgrade("restaurant", 1, 500), Is.False);
+            Assert.That(state.Coins, Is.EqualTo(500));
             Assert.That(state.GetBuildingLevel("restaurant", -1), Is.EqualTo(1));
             Assert.That(state.TryBeginWave("retry"), Is.True);
             Assert.That(state.TryCompleteWave("retry", 100), Is.False);
@@ -130,7 +130,7 @@ namespace ParadiseTycoon.GameState.Editor
             Assert.That(File.ReadAllText(SavePath), Is.EqualTo(original));
             blocked.Delete();
             Assert.That(state.TryCompleteWave("retry", 100), Is.True);
-            Assert.That(Open().Coins, Is.EqualTo(450));
+            Assert.That(Open().Coins, Is.EqualTo(600));
         }
 
         [Test]
@@ -229,13 +229,13 @@ namespace ParadiseTycoon.GameState.Editor
                 Assert.That(state.TryCompleteWave(id, 100, 5), Is.False);
             }
 
-            Assert.That(state.TryPurchaseUpgrade("bungalow", 1, 400), Is.True);
+            Assert.That(state.TryPurchaseUpgrade("bungalow", 1, 500), Is.True);
             var restored = Open();
             Assert.That(restored.GetBuildingLevel("pool", -1), Is.EqualTo(1));
             Assert.That(restored.GetBuildingLevel("bungalow", -1), Is.EqualTo(2));
             Assert.That(restored.FirstBungalowWavePending, Is.True);
             Assert.That(restored.CompletedWaves, Is.EqualTo(6));
-            Assert.That(restored.Coins, Is.EqualTo(9000));
+            Assert.That(restored.Coins, Is.EqualTo(8900));
         }
 
         [Test]
@@ -312,7 +312,7 @@ namespace ParadiseTycoon.GameState.Editor
             Assert.That(migrated.GetBuildingLevel("hotel", -1), Is.EqualTo(2));
             Assert.That(migrated.Energy, Is.EqualTo(80));
             Assert.That(File.Exists(SavePath), Is.True);
-            Assert.That(Open().ResortValue, Is.EqualTo(3450));
+            Assert.That(Open().ResortValue, Is.EqualTo(3500));
         }
 
         [Test]
@@ -379,5 +379,32 @@ namespace ParadiseTycoon.GameState.Editor
             Assert.That(state.TryPurchaseUpgrade("hotel", 1, 450), Is.False);
             Assert.That(File.ReadAllText(SavePath), Is.EqualTo(content));
         }
+
+        [Test]
+        public void SavedFourthLevelLoadsAtTheHighestDocumentLevel()
+        {
+            Open();
+            string text = File.ReadAllText(SavePath);
+            Assert.That(text, Does.Contain("\"id\":\"hotel\",\"level\":1"));
+            File.WriteAllText(SavePath, text.Replace("\"id\":\"hotel\",\"level\":1", "\"id\":\"hotel\",\"level\":4"));
+            var state = Open();
+            Assert.That(state.SaveError, Is.Null, "An old level-4 building must not make the save unreadable.");
+            Assert.That(state.GetBuildingLevel("hotel", -1), Is.EqualTo(3));
+        }
+
+        [Test]
+        public void EnergyFollowsTheRatingAndTheVideoHelpsOnlyWhenShort()
+        {
+            var rules = new EnergyRules();
+            Assert.That(new[] { 1, 2, 3, 4, 5 }.Select(stars => rules.RewardFor(stars, false)), Is.EqualTo(new[] { 0, 1, 2, 3, 5 }));
+            Assert.That(rules.RewardFor(5, true), Is.EqualTo(5));
+            var state = new ResortGameState(directory, buildings, 100, new ResortEconomySettings { startingEnergy = 0 });
+            Assert.That(state.TryGrantVideoEnergy(), Is.True);
+            Assert.That(state.Energy, Is.EqualTo(state.EnergySettings.videoReward));
+            Assert.That(state.TryGrantVideoEnergy(), Is.False, "Enough energy for a boost: no more videos.");
+            Assert.That(new ResortGameState(directory, buildings, 100, new ResortEconomySettings()).Energy,
+                Is.EqualTo(state.EnergySettings.videoReward), "The video energy is saved.");
+        }
     }
+
 }

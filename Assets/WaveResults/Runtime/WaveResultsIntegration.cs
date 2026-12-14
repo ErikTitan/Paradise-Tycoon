@@ -19,6 +19,7 @@ namespace ParadiseTycoon.WaveResults
         WaveResult calculatedResult;
         Func<string, IReadOnlyList<GuestRequestResult>, int> rewardCalculator;
         Func<string, IReadOnlyList<GuestRequestResult>, int> reputationCalculator;
+        Func<string, IReadOnlyList<GuestRequestResult>, int> energyCalculator;
         Dictionary<string, string> names;
         ShipWaveController ship;
         WaveResultsSettings settings;
@@ -61,7 +62,8 @@ namespace ParadiseTycoon.WaveResults
         {
             guests = source;
             state = upgrades.GameState;
-            if (state == null || guests.CalculateWaveReward != null || guests.CalculateWaveReputation != null)
+            if (state == null || guests.CalculateWaveReward != null || guests.CalculateWaveReputation != null ||
+                guests.CalculateWaveEnergy != null)
             {
                 Debug.LogError("Wave results could not connect to the shared state or reward calculator.", this);
                 enabled = false;
@@ -81,6 +83,12 @@ namespace ParadiseTycoon.WaveResults
             guests.CalculateWaveReward = rewardCalculator;
             reputationCalculator = (id, requests) => EvaluateOnce(id, requests).Reputation;
             guests.CalculateWaveReputation = reputationCalculator;
+            energyCalculator = (id, requests) =>
+            {
+                var result = EvaluateOnce(id, requests);
+                return state.EnergySettings.RewardFor(result.Stars, result.IsPerfect);
+            };
+            guests.CalculateWaveEnergy = energyCalculator;
 
             if (ship != null && ship.CompletionSound == null)
             {
@@ -131,6 +139,7 @@ namespace ParadiseTycoon.WaveResults
         {
             if (guests != null && guests.CalculateWaveReward == rewardCalculator) guests.CalculateWaveReward = null;
             if (guests != null && guests.CalculateWaveReputation == reputationCalculator) guests.CalculateWaveReputation = null;
+            if (guests != null && guests.CalculateWaveEnergy == energyCalculator) guests.CalculateWaveEnergy = null;
             if (ship != null && ship.CompletionSound == completionSound) ship.CompletionSound = null;
         }
 
