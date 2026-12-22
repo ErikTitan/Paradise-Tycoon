@@ -36,6 +36,11 @@ namespace ParadiseTycoon.Hud
             upgradeButton.onClick.AddListener(PreviewUpgrade);
             if (state != null) state.Changed += RefreshValues;
             RefreshValues();
+            statusLabel.textWrappingMode = TMPro.TextWrappingModes.Normal;
+            statusLabel.overflowMode = TMPro.TextOverflowModes.Truncate;
+            statusLabel.fontSizeMax = statusLabel.fontSize;
+            statusLabel.fontSizeMin = 14;
+            statusLabel.enableAutoSizing = true;
             statusLabel.text = "Vitaj vo svojom rezorte!";
         }
 

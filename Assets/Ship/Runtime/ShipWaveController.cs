@@ -48,6 +48,9 @@ namespace ParadiseTycoon.Ship
         [SerializeField, Min(.01f)] float forecastWarningLoad = 1;
         SuddenRushPanel rushPanel;
         float nextRushAttempt;
+        readonly HashSet<string> warnedServices = new(StringComparer.Ordinal);
+        string warningWaveId, promptServiceId;
+        bool showingOverload;
 
         ShipOfferGenerator generator;
         PauseMenuController pauseMenu;
@@ -176,7 +179,16 @@ namespace ParadiseTycoon.Ship
                 arrivalAnnounced = true;
                 Status("Všetci hostia sú na ostrove.");
             }
-            if (State == ShipWaveState.Running) TryStartRush();
+            if (State == ShipWaveState.Running)
+            {
+                if (warningWaveId != guestService.WaveId)
+                {
+                    warningWaveId = guestService.WaveId;
+                    warnedServices.Clear();
+                }
+                TryStartRush();
+                ShowQueueWarning();
+            }
         }
 
         // SCRUM-227: once, in the scripted rush wave, when half of the guests are off the ship. The trigger depends only on
@@ -200,10 +212,36 @@ namespace ParadiseTycoon.Ship
                 return;
             }
             RushServiceId = target;
+            promptServiceId = target;
+            showingOverload = false;
+            warnedServices.Add(target);
             string name = RushBuilding?.DisplayName ?? DisplayName(target);
             bool workerHint = progress.WorkerAllocationEnabled && !progress.HasWorker(target);
             rushPanel.Show(name, workerHint, progress.EnergySettings.cost, CanBoostRush());
             Status($"Nával hostí: {name}!");
+        }
+
+        void ShowQueueWarning()
+        {
+            if (rushPanel.IsVisible)
+            {
+                if (showingOverload && !guestService.IsServiceOverloaded(promptServiceId))
+                    rushPanel.Hide();
+                else
+                {
+                    rushPanel.SetBoostAvailable(CanBoostRush());
+                    return;
+                }
+            }
+            var building = buildings.FirstOrDefault(b => b != null &&
+                !warnedServices.Contains(b.BuildingId) && guestService.IsServiceOverloaded(b.BuildingId));
+            var progress = SavedProgress;
+            if (building == null || progress == null) return;
+            promptServiceId = building.BuildingId;
+            showingOverload = true;
+            warnedServices.Add(promptServiceId);
+            bool workerHint = progress.WorkerAllocationEnabled && !progress.HasWorker(promptServiceId);
+            rushPanel.ShowOverload(building.DisplayName, workerHint, progress.EnergySettings.cost, CanBoostRush());
         }
 
         // The building without a worker, so moving a worker there is always possible. Workers off: the fallback service.
@@ -218,7 +256,7 @@ namespace ParadiseTycoon.Ship
             return owned.Contains(rushFallbackService) ? rushFallbackService : owned.FirstOrDefault();
         }
 
-        ResortBuilding RushBuilding => buildings.FirstOrDefault(b => b != null && b.BuildingId == RushServiceId);
+        ResortBuilding RushBuilding => buildings.FirstOrDefault(b => b != null && b.BuildingId == (promptServiceId ?? RushServiceId));
 
         bool CanBoostRush()
         {

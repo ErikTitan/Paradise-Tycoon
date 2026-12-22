@@ -35,6 +35,44 @@ namespace ParadiseTycoon.Ship.Editor
             prompt.GetComponentsInChildren<Button>(true).Single(button => button.name == name);
 
         [UnityTest]
+        public IEnumerator RegularOverloadsWarnForDifferentServicesWithoutAddingGuests()
+        {
+            yield return new EnterPlayMode();
+            var game = new Game { CompletedWaves = 2, StartingEnergy = 0 };
+            try
+            {
+                var loading = game.Load();
+                while (loading.MoveNext()) yield return loading.Current;
+                var arrival = new SerializedObject(game.GuestService);
+                arrival.FindProperty("prototypeDisembarkSeconds").floatValue = 0;
+                arrival.ApplyModifiedPropertiesWithoutUndo();
+                game.GuestService.ServiceSpeedMultiplier = _ => .01f;
+                var docking = game.AcceptAndDock();
+                while (docking.MoveNext()) yield return docking.Current;
+                int requests = game.GuestService.CaptureRequests().Count;
+                var waiting = game.RunUntil(() => VisiblePrompt() != null, 120);
+                while (waiting.MoveNext()) yield return waiting.Current;
+                var first = VisiblePrompt();
+                Assert.That(first, Is.Not.Null);
+                Assert.That(first.TitleText, Does.StartWith("Preťažená služba:"));
+                string firstService = first.TitleText;
+                PromptButton(first, "RushIgnore").onClick.Invoke();
+                waiting = game.RunUntil(() => VisiblePrompt() != null, 120);
+                while (waiting.MoveNext()) yield return waiting.Current;
+                var second = VisiblePrompt();
+                Assert.That(second, Is.Not.Null);
+                Assert.That(second.TitleText, Is.Not.EqualTo(firstService));
+                Assert.That(PromptButton(second, "RushBoost").interactable, Is.False);
+                Assert.That(game.GuestService.CaptureRequests().Count, Is.EqualTo(requests));
+                Assert.That(game.Ships.RushServiceId, Is.Null);
+                Assert.That(game.State.Energy, Is.Zero);
+                Assert.That(game.Ships.State, Is.EqualTo(ShipWaveState.Running));
+            }
+            finally { game.Dispose(); }
+            yield return new ExitPlayMode();
+        }
+
+        [UnityTest]
         public IEnumerator TheSecondWaveGetsOneRushThatCountsLikeNormalDemandAndNeedsNoEnergy()
         {
             yield return new EnterPlayMode();

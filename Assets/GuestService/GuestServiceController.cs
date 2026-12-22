@@ -167,6 +167,10 @@ namespace ParadiseTycoon.Guests
                 : id != from && station.queue.State == ServiceQueueState.Recovering;
         }
 
+        internal bool IsServiceOverloaded(string buildingId) => IsRunning &&
+            stations.Any(station => station.building.BuildingId == buildingId &&
+                station.queue.State == ServiceQueueState.Overloaded);
+
         internal bool CanBoost(ResortBuilding building)
         {
             if (!IsRunning || finalRequests != null || waveState == null || !waveState.SavedWave.HasValue ||
