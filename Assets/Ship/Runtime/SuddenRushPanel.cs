@@ -12,7 +12,8 @@ namespace ParadiseTycoon.Ship
     {
         static readonly Color Ink = new Color(.06f, .17f, .22f);
         static readonly Color Sea = new Color(.04f, .47f, .49f);
-        static readonly Color Warning = new Color(.85f, .45f, .08f);
+        static readonly Color Paper = new Color(.94f, .96f, .91f);
+        static readonly Color SoftSea = new Color(.85f, .92f, .90f);
         GameObject card;
         Text title, hint;
         Button boost, moveWorker, ignore;
@@ -44,43 +45,52 @@ namespace ParadiseTycoon.Ship
             rect.anchorMin = rect.anchorMax = new Vector2(.5f, 1);
             rect.pivot = new Vector2(.5f, 1);
             rect.anchoredPosition = new Vector2(0, -122);
-            rect.sizeDelta = new Vector2(620, 128);
+            rect.sizeDelta = new Vector2(620, 220);
             card = rect.gameObject;
-            card.AddComponent<Image>().color = new Color(1, .96f, .86f, .97f);
+            card.AddComponent<Image>().color = Paper;
             var layout = card.AddComponent<VerticalLayoutGroup>();
-            layout.padding = new RectOffset(16, 16, 10, 10);
-            layout.spacing = 6;
+            layout.padding = new RectOffset(28, 28, 20, 20);
+            layout.spacing = 12;
             layout.childControlWidth = layout.childControlHeight = true;
             layout.childForceExpandWidth = true;
             layout.childForceExpandHeight = false;
 
-            title = Label("Title", card.transform, 26, 34);
+            title = Label("Title", card.transform, 28, 38);
             title.fontStyle = FontStyle.Bold;
-            title.color = Warning;
-            hint = Label("Hint", card.transform, 18, 22);
-            hint.text = "Vlna pokračuje. Nával zvládneš aj bez energie.";
+            title.color = Ink;
+            hint = Label("Hint", card.transform, 19, 58);
+            hint.text = "Hostia pribúdajú, vlna pokračuje.\nDlhšie čakanie môže znížiť hodnotenie.";
 
             var row = Rect("Actions", card.transform);
-            row.gameObject.AddComponent<LayoutElement>().preferredHeight = 44;
+            row.gameObject.AddComponent<LayoutElement>().preferredHeight = 48;
             var rowLayout = row.gameObject.AddComponent<HorizontalLayoutGroup>();
-            rowLayout.spacing = 10;
+            rowLayout.spacing = 16;
             rowLayout.childAlignment = TextAnchor.MiddleCenter;
             rowLayout.childControlWidth = rowLayout.childControlHeight = true;
             rowLayout.childForceExpandWidth = rowLayout.childForceExpandHeight = true;
             moveWorker = MakeButton("RushMoveWorker", row, "Presunúť pracovníka sem", Sea, () => MoveWorkerRequested?.Invoke());
             boost = MakeButton("RushBoost", row, "", Sea, () => BoostRequested?.Invoke());
             boostLabel = boost.GetComponentInChildren<Text>();
-            ignore = MakeButton("RushIgnore", row, "Ignorovať", Ink, () => IgnoreRequested?.Invoke());
+            ignore = MakeButton("RushIgnore", row, "Ignorovať", SoftSea, () => IgnoreRequested?.Invoke());
+            ignore.GetComponentInChildren<Text>().color = Ink;
             card.SetActive(false);
         }
 
         public void Show(string serviceName, bool canMoveWorker, int boostCost, bool canBoost)
         {
             title.text = $"Nával hostí: {serviceName}!";
+            hint.text = "Hostia pribúdajú, vlna pokračuje.\nDlhšie čakanie môže znížiť hodnotenie.";
             moveWorker.gameObject.SetActive(canMoveWorker);
             boostLabel.text = $"Zrýchliť za {boostCost} energie";
             boost.interactable = canBoost;
             card.SetActive(true);
+        }
+
+        public void ShowOverload(string serviceName, bool canMoveWorker, int boostCost, bool canBoost)
+        {
+            Show(serviceName, canMoveWorker, boostCost, canBoost);
+            title.text = $"Preťažená služba: {serviceName}";
+            hint.text = "Pri službe čakajú hostia.\nZrýchli obsluhu alebo nechaj rad postupne vybaviť.";
         }
 
         public void SetBoostAvailable(bool available) => boost.interactable = available;
@@ -117,17 +127,23 @@ namespace ParadiseTycoon.Ship
             background.color = color;
             var button = rect.gameObject.AddComponent<Button>();
             button.targetGraphic = background;
+            var colors = button.colors;
+            colors.highlightedColor = new Color(.94f, .98f, .98f);
+            colors.pressedColor = new Color(.78f, .88f, .88f);
+            colors.disabledColor = new Color(.70f, .74f, .73f);
+            button.colors = colors;
             button.onClick.AddListener(() => onClick());
-            var label = Label("Label", rect, 19, 0);
+            var label = Label("Label", rect, 21, 0);
             var labelRect = label.rectTransform;
             labelRect.anchorMin = Vector2.zero;
             labelRect.anchorMax = Vector2.one;
             labelRect.offsetMin = labelRect.offsetMax = Vector2.zero;
             label.color = Color.white;
             label.text = text;
+            label.fontStyle = FontStyle.Bold;
             label.resizeTextForBestFit = true;
-            label.resizeTextMinSize = 12;
-            label.resizeTextMaxSize = 19;
+            label.resizeTextMinSize = 15;
+            label.resizeTextMaxSize = 21;
             return button;
         }
     }

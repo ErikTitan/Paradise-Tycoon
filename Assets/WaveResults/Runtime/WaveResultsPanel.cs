@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using System.Linq;
 using System.Text;
 using ParadiseTycoon.Buildings;
 using ParadiseTycoon.Hud;
@@ -19,7 +20,7 @@ namespace ParadiseTycoon.WaveResults
         RectTransform safeArea, card;
         GameObject overlay;
         Text satisfaction, completed, reward, reputation, progression, explanation, energy;
-        Text suggestion, perfect;
+        Text suggestion;
         Button detail, continueButton;
         RectTransform unlockCard;
         Text unlockTitle, unlockInfo;
@@ -82,12 +83,6 @@ namespace ParadiseTycoon.WaveResults
                 stars[i].SetShape(HudIcon.Shape.Resort);
                 stars[i].raycastTarget = false;
             }
-            perfect = Label("Perfect", starsRow, "Perfect", 26, 0, TextAnchor.MiddleLeft);
-            perfect.fontStyle = FontStyle.Bold;
-            perfect.color = new Color(.94f, .67f, .16f);
-            perfect.horizontalOverflow = HorizontalWrapMode.Overflow;
-            Width(perfect.rectTransform, 110);
-            perfect.gameObject.SetActive(false);
             var summaryRow = CenteredRow("Summary", card, 48);
             summaryRow.gameObject.AddComponent<Image>().color = new Color(.85f, .92f, .90f);
             var summaryLayout = summaryRow.GetComponent<HorizontalLayoutGroup>();
@@ -152,10 +147,10 @@ namespace ParadiseTycoon.WaveResults
             var viewport = Rect("Viewport", scroll);
             Stretch(viewport);
             viewport.offsetMin = Vector2.zero;
-            viewport.offsetMax = new Vector2(0, -4);
+            viewport.offsetMax = new Vector2(-18, -4);
             viewport.gameObject.AddComponent<Image>().color = Color.clear;
             viewport.gameObject.AddComponent<RectMask2D>();
-            explanation = Label("Services", viewport, "", 23, 0, TextAnchor.UpperLeft);
+            explanation = Label("Services", viewport, "", 21, 0, TextAnchor.UpperLeft);
             explanation.supportRichText = true;
             var content = explanation.rectTransform;
             content.anchorMin = new Vector2(0, 1);
@@ -167,6 +162,23 @@ namespace ParadiseTycoon.WaveResults
             fit.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
             scrollRect.viewport = viewport;
             scrollRect.content = content;
+            var track = Rect("Scrollbar", scroll);
+            track.anchorMin = new Vector2(1, 0);
+            track.anchorMax = Vector2.one;
+            track.pivot = Vector2.one;
+            track.sizeDelta = new Vector2(10, -4);
+            track.anchoredPosition = Vector2.zero;
+            track.gameObject.AddComponent<Image>().color = new Color(.06f, .17f, .22f, .08f);
+            var handle = Rect("Handle", track);
+            Stretch(handle);
+            var handleImage = handle.gameObject.AddComponent<Image>();
+            handleImage.color = Sea;
+            var scrollbar = track.gameObject.AddComponent<Scrollbar>();
+            scrollbar.handleRect = handle;
+            scrollbar.targetGraphic = handleImage;
+            scrollbar.direction = Scrollbar.Direction.BottomToTop;
+            scrollRect.verticalScrollbar = scrollbar;
+            scrollRect.verticalScrollbarVisibility = ScrollRect.ScrollbarVisibility.AutoHide;
             suggestion = Label("UpgradeSuggestion", card, "", 21, 60, TextAnchor.MiddleCenter);
             suggestion.color = Sea;
             suggestion.resizeTextForBestFit = true;
@@ -285,33 +297,60 @@ namespace ParadiseTycoon.WaveResults
             if (result == null) throw new ArgumentNullException(nameof(result));
             for (int i = 0; i < stars.Length; i++)
                 stars[i].color = i < result.Stars ? new Color(.94f, .67f, .16f) : new Color(.68f, .72f, .70f);
-            perfect.gameObject.SetActive(result.IsPerfect);
-            satisfaction.text = "Spokojnosť: " + (result.Satisfaction * 100).ToString("0", Format) + " %";
+            satisfaction.text = "Spokojnosť: " + SatisfactionTextFor(result.Satisfaction);
             completed.text = "Vybavené požiadavky: " + result.CompletedCount + " / " + result.RequestedCount;
             reward.text = "+" + result.Coins.ToString("N0", Format);
             reputation.text = "+" + result.Reputation.ToString("N0", Format);
             energy.text = "+" + result.Energy.ToString("N0", Format);
             progression.text = ProgressionText?.Invoke() ?? "";
             progression.gameObject.SetActive(!string.IsNullOrEmpty(progression.text));
-            var text = new StringBuilder();
-            int shown = 0;
-            foreach (var service in result.ServicesByImpact)
-            {
-                if (service.LostSatisfactionPoints <= .000001 || shown == 3) break;
-                if (shown > 0) text.AppendLine();
-                text.Append("<b>").Append(service.Stats.DisplayName.Replace("<", "‹").Replace(">", "›")).Append("</b>: ");
-                if (service.Stats.CompletedCount > 0)
-                    text.Append("priemerné čakanie ").Append(service.AverageWaitSeconds.ToString("0.#", Format)).Append(" s; ");
-                text.Append("vybavené ").Append(service.Stats.CompletedCount).Append(" / ").Append(service.Stats.RequestedCount);
-                shown++;
-            }
-            explanation.text = shown == 0 ? "Žiadna služba neznížila hodnotenie. Výborná obsluha!" :
-                "Najväčší vplyv na pokles spokojnosti mali:" + Environment.NewLine + text;
+            explanation.text = ExplanationFor(result);
             PrepareUnlock();
             ShowSuggestion(result);
             overlay.SetActive(true);
             UpdateLayout();
             explanation.rectTransform.anchoredPosition = Vector2.zero;
+        }
+
+        public static string SatisfactionTextFor(double satisfaction)
+        {
+            double percent = Math.Max(0, Math.Min(1, satisfaction)) * 100;
+            if (percent < 100 && Math.Round(percent, 2) >= 100) return "< 100 %";
+            return percent.ToString("0.##", Format) + " %";
+        }
+
+        public static string ExplanationFor(WaveResult result)
+        {
+            var text = new StringBuilder();
+            var affected = result.ServicesByImpact.Where(service => service.LostSatisfactionPoints > .000001).ToArray();
+            var queued = result.ServicesByImpact.Where(service => service.Stats.QueueSeconds > 0)
+                .OrderByDescending(service => service.Stats.QueueSeconds)
+                .ThenBy(service => service.Stats.ServiceId, StringComparer.Ordinal).ToArray();
+            string Name(ServiceRating service) => service.Stats.DisplayName.Replace("<", "‹").Replace(">", "›");
+            string LongestWait(ServiceRating service) => service.Stats.RequestWaitSeconds.DefaultIfEmpty(0)
+                .Max().ToString("0.#", Format);
+            if (affected.Length == 0)
+                text.Append(queued.Length == 0 ? "Obsluha prebehla bez radov. Výborná obsluha!" :
+                    "Rady vznikli, ale čakanie jednotlivých hostí neznížilo spokojnosť.");
+            else
+            {
+                text.Append("Spokojnosť znížilo čakanie pri službách:");
+                foreach (var service in affected)
+                    text.AppendLine().Append("<b>").Append(Name(service)).Append("</b>: priemerné čakanie ")
+                        .Append(service.AverageWaitSeconds.ToString("0.#", Format)).Append(" s; najdlhšie ")
+                        .Append(LongestWait(service)).Append(" s");
+            }
+            if (queued.Length > 0)
+            {
+                text.AppendLine().AppendLine().Append("<b>Rady počas vlny</b>");
+                foreach (var service in queued)
+                    text.AppendLine().Append("<b>").Append(Name(service)).Append("</b>: rad celkovo ")
+                        .Append(service.Stats.QueueSeconds.ToString("0.#", Format))
+                        .Append(" s; priemerné čakanie ")
+                        .Append(service.AverageWaitSeconds.ToString("0.#", Format)).Append(" s; najdlhšie ")
+                        .Append(LongestWait(service)).Append(" s");
+            }
+            return text.ToString();
         }
 
         public void Hide() => overlay.SetActive(false);

@@ -20,6 +20,42 @@ namespace ParadiseTycoon.WaveResults.Editor
     public sealed class WaveResultsIntegrationTests
     {
         [Test]
+        public void ResultListsEveryQueuedServiceEvenWhenWaitingDidNotReduceSatisfaction()
+        {
+            var stats = new[] {
+                new ServiceWaveStats("hotel", "Hotel", 20, 20, 40, 14),
+                new ServiceWaveStats("restaurant", "Reštaurácia", 20, 20, 40, 18),
+                new ServiceWaveStats("pool", "Bazén", 20, 20, 40, 12),
+                new ServiceWaveStats("beach_bar", "Plážový bar", 20, 20, 40, 35.5)
+            };
+            var result = WaveRatingCalculator.Evaluate(new WaveSummary("short-queues", stats), new WaveRatingRules());
+            Assert.That(result.Satisfaction, Is.EqualTo(1));
+            Assert.That(result.Stars, Is.EqualTo(5));
+            string explanation = WaveResultsPanel.ExplanationFor(result);
+            foreach (var service in stats) Assert.That(explanation, Does.Contain(service.DisplayName));
+            Assert.That(explanation, Does.Contain("35,5 s"));
+            Assert.That(explanation, Does.Contain("neznížilo spokojnosť"));
+            Assert.That(explanation, Does.Not.Contain("bez radov"));
+        }
+
+        [Test]
+        public void SmallSatisfactionLossNeverDisplaysAsOneHundredPercent()
+        {
+            Assert.That(WaveResultsPanel.SatisfactionTextFor(1), Is.EqualTo("100 %"));
+            Assert.That(WaveResultsPanel.SatisfactionTextFor(.999), Is.EqualTo("99,9 %"));
+            Assert.That(WaveResultsPanel.SatisfactionTextFor(.99999), Is.EqualTo("< 100 %"));
+            var waits = Enumerable.Repeat(0d, 19).Concat(new[] { 10.1 }).ToArray();
+            var summary = new WaveSummary("small-loss", new[] {
+                new ServiceWaveStats("hotel", "Hotel", 20, 20, 10.1, 49.8, waits)
+            });
+            var result = WaveRatingCalculator.Evaluate(summary, new WaveRatingRules());
+            Assert.That(result.Satisfaction, Is.LessThan(1));
+            Assert.That(result.Stars, Is.EqualTo(5));
+            Assert.That(WaveResultsPanel.SatisfactionTextFor(result.Satisfaction), Is.Not.EqualTo("100 %"));
+            Assert.That(WaveResultsPanel.ExplanationFor(result), Does.Contain("najdlhšie 10,1 s"));
+        }
+
+        [Test]
         public void QueueDurationCountsTimeOnceAndRecoversAfterWorkerMove()
         {
             var queue = new ServiceQueueTracker();
