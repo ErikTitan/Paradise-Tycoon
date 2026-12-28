@@ -74,6 +74,8 @@ namespace ParadiseTycoon.WaveResults.Editor
             Assert.That(result.Vip.UnfulfilledCount, Is.EqualTo(1));
             Assert.That(result.Satisfaction, Is.EqualTo(7.5 / 9).Within(1e-12));
             Assert.That(result.IsPerfect, Is.False);
+            string text = WaveResultsPanel.VipTextFor(result);
+            Assert.That(text, Does.Contain("62,5 %").And.Contain("1 / 2").And.Contain("Nesplnené: 1"));
         }
 
         [Test]
@@ -121,6 +123,23 @@ namespace ParadiseTycoon.WaveResults.Editor
         }
 
         [Test]
+        public void VipResultExplainsTheModifierAndDisappearsForAnOrdinaryShip()
+        {
+            var result = VipExample(30);
+            string text = WaveResultsPanel.ExplanationFor(result);
+            Assert.That(text, Does.Contain("VIP hosť").And.Contain("Spokojnosť:</b> 25 %"));
+            Assert.That(text, Does.Contain("Vplyv na vlnu:</b> 87,5 % na 78,57 %"));
+            Assert.That(text, Does.Contain("Hviezdičky:</b> 4 / 5 na 3 / 5"));
+            Assert.That(WaveResultsPanel.VipTextFor(VipExample(30, false)), Is.Empty);
+            Assert.That(WaveResultsPanel.ExplanationFor(VipExample(30, false)), Does.Not.Contain("VIP"));
+            var settled = (WaveResult)typeof(WaveResult).GetMethod("WithEnergy",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
+                .Invoke(result, new object[] { 5 });
+            Assert.That(settled.Vip, Is.SameAs(result.Vip));
+            Assert.That(settled.Energy, Is.EqualTo(5));
+        }
+
+        [Test]
         public void ResultListsEveryQueuedServiceEvenWhenWaitingDidNotReduceSatisfaction()
         {
             var stats = new[] {
@@ -135,7 +154,7 @@ namespace ParadiseTycoon.WaveResults.Editor
             string explanation = WaveResultsPanel.ExplanationFor(result);
             foreach (var service in stats) Assert.That(explanation, Does.Contain(service.DisplayName));
             Assert.That(explanation, Does.Contain("35,5 s"));
-            Assert.That(explanation, Does.Contain("neznížilo spokojnosť"));
+            Assert.That(explanation, Does.Contain("bez poklesu spokojnosti"));
             Assert.That(explanation, Does.Not.Contain("bez radov"));
         }
 
