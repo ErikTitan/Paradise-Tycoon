@@ -24,6 +24,8 @@ namespace ParadiseTycoon.WaveResults
         ShipWaveController ship;
         WaveResultsSettings settings;
         Func<string, IReadOnlyList<GuestRequestResult>, AudioClip> completionSound;
+        /// <summary>Returns the accepted VIP guest ID for a wave, or null for a regular ship. No guest is selected here.</summary>
+        public Func<string, string> VipGuestIdForWave { get; set; }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Install()
@@ -78,7 +80,8 @@ namespace ParadiseTycoon.WaveResults
             rules.Validate();
             ship = roots.SelectMany(root => root.GetComponentsInChildren<ShipWaveController>(true)).FirstOrDefault();
             results = gameObject.AddComponent<WaveResultsController>();
-            results.Bind(guests, new SettledRewardStore(state), ReturnToIsland, DisplayName, rules, ProgressText, upgrades);
+            results.Bind(guests, new SettledRewardStore(state), ReturnToIsland, DisplayName, rules, ProgressText, upgrades,
+                id => VipGuestIdForWave?.Invoke(id));
             rewardCalculator = CalculateReward;
             guests.CalculateWaveReward = rewardCalculator;
             reputationCalculator = (id, requests) => EvaluateOnce(id, requests).Reputation;
@@ -110,7 +113,8 @@ namespace ParadiseTycoon.WaveResults
         {
             if (calculatedResult == null || calculatedResult.WaveId != waveId)
                 calculatedResult = WaveRatingCalculator.Evaluate(
-                    GuestWaveSummaryAdapter.Create(waveId, requests, DisplayName, guests.GetQueueSeconds), rules);
+                    GuestWaveSummaryAdapter.Create(waveId, requests, DisplayName, guests.GetQueueSeconds,
+                        VipGuestIdForWave?.Invoke(waveId)), rules);
             return calculatedResult;
         }
 

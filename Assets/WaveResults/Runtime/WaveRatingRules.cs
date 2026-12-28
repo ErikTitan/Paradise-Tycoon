@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace ParadiseTycoon.WaveResults
 {
@@ -25,6 +26,8 @@ namespace ParadiseTycoon.WaveResults
         // Ocean View is a premium need with a low volume and a higher weight.
         public string OceanViewServiceId = "bungalow";
         public double OceanViewWeight = 1.5;
+        // Applied only to requests belonging to the designated VIP, in addition to the service weight.
+        public double VipWeight = 2;
         public int[] ReputationPerStar = { 0, 1, 2, 3, 5 };
 
         public void Validate()
@@ -48,6 +51,8 @@ namespace ParadiseTycoon.WaveResults
                 throw new ArgumentException("The floors must satisfy unit floor < wave floor < 3★ threshold.");
             if (!Finite(OceanViewWeight) || OceanViewWeight <= 0)
                 throw new ArgumentException("The Ocean View weight must be positive.");
+            if (!Finite(VipWeight) || VipWeight <= 1)
+                throw new ArgumentException("The VIP weight must be finite and greater than one.");
             if (CoinsPerUnit < 0 || RewardMultipliers == null || RewardMultipliers.Length != 6)
                 throw new ArgumentException("A nonnegative coin rate and six multipliers (1★ to Perfect) are required.");
             previous = 0;
@@ -98,6 +103,9 @@ namespace ParadiseTycoon.WaveResults
             rules.Validate();
             int requested = 0, completed = 0;
             double weightedPoints = 0, totalWeight = 0;
+            double pointsWithoutModifier = 0, weightWithoutModifier = 0, vipPoints = 0, vipUnits = 0;
+            int vipRequested = 0, vipCompleted = 0;
+            var vipByService = summary.VipServices.ToDictionary(stats => stats.ServiceId, StringComparer.Ordinal);
             bool perfect = true;
             var services = new List<ServiceRating>();
             foreach (var stats in summary.Services)
@@ -115,17 +123,43 @@ namespace ParadiseTycoon.WaveResults
                 points += unserved * rules.UnitFloor;
                 perfect &= unserved == 0;
                 double weight = rules.Weight(stats.ServiceId);
-                weightedPoints += points * weight;
-                totalWeight += stats.RequestedCount * weight;
+                pointsWithoutModifier += points * weight;
+                weightWithoutModifier += stats.RequestedCount * weight;
+                double extraPoints = 0, extraUnits = 0;
+                if (vipByService.TryGetValue(stats.ServiceId, out var vipStats))
+                {
+                    double contribution = vipStats.RequestWaitSeconds.Sum(rules.UnitSatisfaction)
+                        + (vipStats.RequestedCount - vipStats.CompletedCount) * rules.UnitFloor;
+                    vipPoints += contribution * weight;
+                    vipUnits += vipStats.RequestedCount * weight;
+                    vipRequested = checked(vipRequested + vipStats.RequestedCount);
+                    vipCompleted = checked(vipCompleted + vipStats.CompletedCount);
+                    extraPoints = contribution * (rules.VipWeight - 1);
+                    extraUnits = vipStats.RequestedCount * (rules.VipWeight - 1);
+                }
+                weightedPoints += (points + extraPoints) * weight;
+                totalWeight += (stats.RequestedCount + extraUnits) * weight;
                 if (stats.RequestedCount > 0)
-                    services.Add(new ServiceRating(stats, points / stats.RequestedCount, weight));
+                    services.Add(extraUnits == 0 ? new ServiceRating(stats, points / stats.RequestedCount, weight) :
+                        new ServiceRating(stats, points / stats.RequestedCount, weight,
+                            (stats.RequestedCount - points + extraUnits - extraPoints) * weight));
             }
+            if (!double.IsFinite(weightedPoints) || !double.IsFinite(totalWeight) ||
+                !double.IsFinite(pointsWithoutModifier) || !double.IsFinite(weightWithoutModifier))
+                throw new OverflowException("Rating weights exceed the supported range.");
             double satisfaction = Math.Max(rules.WaveFloor, Math.Min(1, weightedPoints / totalWeight));
             perfect &= completed > 0;
             if (perfect) satisfaction = 1;
-            int stars = 1;
-            foreach (double threshold in rules.StarThresholds)
-                if (satisfaction >= threshold) stars++;
+            int stars = StarsFor(satisfaction, rules);
+            VipRating vip = null;
+            if (summary.VipGuestId != null)
+            {
+                double withoutModifier = Math.Max(rules.WaveFloor, Math.Min(1,
+                    pointsWithoutModifier / weightWithoutModifier));
+                double vipSatisfaction = Math.Min(1, vipPoints / vipUnits);
+                vip = new VipRating(summary.VipGuestId, vipRequested, vipCompleted, vipSatisfaction,
+                    rules.VipWeight, withoutModifier, StarsFor(withoutModifier, rules));
+            }
             double multiplier = rules.RewardMultipliers[perfect ? 5 : stars - 1];
             double reward = Math.Floor((double)completed * rules.CoinsPerUnit * multiplier);
             if (double.IsInfinity(reward) || reward > int.MaxValue)
@@ -135,7 +169,15 @@ namespace ParadiseTycoon.WaveResults
                 return byImpact != 0 ? byImpact : StringComparer.Ordinal.Compare(a.Stats.ServiceId, b.Stats.ServiceId);
             });
             return new WaveResult(summary.WaveId, requested, completed, satisfaction, stars, (int)reward, services,
-                rules.CalculateReputation(stars, completed), perfect: perfect);
+                rules.CalculateReputation(stars, completed), perfect: perfect, vip: vip);
+        }
+
+        static int StarsFor(double satisfaction, WaveRatingRules rules)
+        {
+            int stars = 1;
+            foreach (double threshold in rules.StarThresholds)
+                if (satisfaction >= threshold) stars++;
+            return stars;
         }
     }
 }

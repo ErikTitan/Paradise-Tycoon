@@ -47,8 +47,11 @@ namespace ParadiseTycoon.WaveResults
     {
         public string WaveId { get; }
         public ReadOnlyCollection<ServiceWaveStats> Services { get; }
+        public string VipGuestId { get; }
+        public ReadOnlyCollection<ServiceWaveStats> VipServices { get; }
 
-        public WaveSummary(string waveId, IEnumerable<ServiceWaveStats> services)
+        public WaveSummary(string waveId, IEnumerable<ServiceWaveStats> services,
+            string vipGuestId = null, IEnumerable<ServiceWaveStats> vipServices = null)
         {
             if (string.IsNullOrWhiteSpace(waveId)) throw new ArgumentException("Wave ID is required.");
             if (services == null) throw new ArgumentNullException(nameof(services));
@@ -66,6 +69,28 @@ namespace ParadiseTycoon.WaveResults
             items.Sort((a, b) => StringComparer.Ordinal.Compare(a.ServiceId, b.ServiceId));
             WaveId = waveId;
             Services = items.AsReadOnly();
+            if (vipGuestId == null && vipServices == null)
+            {
+                VipServices = Array.AsReadOnly(Array.Empty<ServiceWaveStats>());
+                return;
+            }
+            if (string.IsNullOrWhiteSpace(vipGuestId) || vipServices == null)
+                throw new ArgumentException("VIP identity and request statistics must be supplied together.");
+            var vip = new WaveSummary(waveId, vipServices);
+            foreach (var stats in vip.Services)
+            {
+                var all = items.Find(item => item.ServiceId == stats.ServiceId);
+                if (all == null || stats.RequestedCount > all.RequestedCount ||
+                    stats.CompletedCount > all.CompletedCount ||
+                    stats.RequestedCount - stats.CompletedCount > all.RequestedCount - all.CompletedCount)
+                    throw new ArgumentException("VIP requests must be part of the wave totals.");
+                var remainingWaits = all.RequestWaitSeconds.ToList();
+                foreach (double wait in stats.RequestWaitSeconds)
+                    if (!remainingWaits.Remove(wait))
+                        throw new ArgumentException("VIP waiting times must be part of the completed wave requests.");
+            }
+            VipGuestId = vipGuestId;
+            VipServices = vip.Services;
         }
     }
 
@@ -77,11 +102,35 @@ namespace ParadiseTycoon.WaveResults
         public double AverageWaitSeconds => Stats.CompletedCount == 0 ? 0 :
             Stats.CompletedRequestWaitSeconds / Stats.CompletedCount;
 
-        internal ServiceRating(ServiceWaveStats stats, double satisfaction, double weight = 1)
+        internal ServiceRating(ServiceWaveStats stats, double satisfaction, double weight = 1, double? lostPoints = null)
         {
             Stats = stats;
             Satisfaction = satisfaction;
-            LostSatisfactionPoints = stats.RequestedCount * (1 - satisfaction) * weight;
+            LostSatisfactionPoints = lostPoints ?? stats.RequestedCount * (1 - satisfaction) * weight;
+        }
+    }
+
+    public sealed class VipRating
+    {
+        public string GuestId { get; }
+        public int RequestedCount { get; }
+        public int CompletedCount { get; }
+        public int UnfulfilledCount => RequestedCount - CompletedCount;
+        public double Satisfaction { get; }
+        public double Weight { get; }
+        public double SatisfactionWithoutModifier { get; }
+        public int StarsWithoutModifier { get; }
+
+        internal VipRating(string guestId, int requested, int completed, double satisfaction,
+            double weight, double satisfactionWithoutModifier, int starsWithoutModifier)
+        {
+            GuestId = guestId;
+            RequestedCount = requested;
+            CompletedCount = completed;
+            Satisfaction = satisfaction;
+            Weight = weight;
+            SatisfactionWithoutModifier = satisfactionWithoutModifier;
+            StarsWithoutModifier = starsWithoutModifier;
         }
     }
 
@@ -95,17 +144,19 @@ namespace ParadiseTycoon.WaveResults
         public int Coins { get; }
         public int Reputation { get; }
         public int Energy { get; }
+        public VipRating Vip { get; }
         /// <summary>Every request was seated within the grace period; the tier above 5★.</summary>
         public bool IsPerfect { get; }
         public ReadOnlyCollection<ServiceRating> ServicesByImpact { get; }
         public ServiceWaveStats LongestQueue { get; }
 
         internal WaveResult WithEnergy(int energy) => new WaveResult(WaveId, RequestedCount, CompletedCount,
-            Satisfaction, Stars, Coins, new List<ServiceRating>(ServicesByImpact), Reputation, energy, IsPerfect);
+            Satisfaction, Stars, Coins, new List<ServiceRating>(ServicesByImpact), Reputation, energy, IsPerfect, Vip);
 
         internal WaveResult(string waveId, int requested, int completed, double satisfaction,
-            int stars, int coins, List<ServiceRating> services, int reputation = 0, int energy = 0, bool perfect = false)
+            int stars, int coins, List<ServiceRating> services, int reputation = 0, int energy = 0, bool perfect = false, VipRating vip = null)
         {
+            Vip = vip;
             IsPerfect = perfect;
             WaveId = waveId;
             RequestedCount = requested;
