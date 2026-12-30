@@ -5,6 +5,7 @@ using System.Linq;
 using NUnit.Framework;
 using ParadiseTycoon.Buildings;
 using ParadiseTycoon.Hud;
+using ParadiseTycoon.WaveResults;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.SceneManagement;
@@ -45,6 +46,53 @@ namespace ParadiseTycoon.GameState.Editor
             Assert.That(hud.CoinsText, Is.EqualTo(coins.ToString("N0", culture)));
             Assert.That(hud.EnergyText, Is.EqualTo("80 / 100"));
             Assert.That(hud.ResortText, Is.EqualTo(value.ToString("N0", culture)));
+        }
+
+        [Test]
+        public void VipBonusIsAtomicAndNotRepeatedAfterReloadOrResultReopening()
+        {
+            var vip = new ServiceWaveStats("hotel", "Hotel", 1, 1, 0);
+            var summary = new WaveSummary("vip-persisted", new[] { vip }, "vip", new[] { vip });
+            var rules = new WaveRatingRules { VipBonusCoins = 80, VipBonusReputation = 2 };
+            var result = WaveRatingCalculator.Evaluate(summary, rules);
+            var state = Open(1000);
+            string previousSave = File.ReadAllText(SavePath);
+            Assert.That(state.TryBeginWave(result.WaveId), Is.True);
+            var blocker = Directory.CreateDirectory(SavePath + ".tmp");
+            try
+            {
+                Assert.That(state.TryCompleteWave(result.WaveId, result.Coins, result.Reputation), Is.False);
+                Assert.That(state.Coins, Is.EqualTo(1000));
+                Assert.That(state.Reputation, Is.Zero);
+                Assert.That(state.HasCompletedWave(result.WaveId), Is.False);
+                Assert.That(File.ReadAllText(SavePath), Is.EqualTo(previousSave));
+            }
+            finally { blocker.Delete(); }
+            Assert.That(state.TryCompleteWave(result.WaveId, result.Coins, result.Reputation), Is.True);
+            var restored = Open();
+            Assert.That(restored.Coins, Is.EqualTo(1000 + result.Coins));
+            Assert.That(restored.Reputation, Is.EqualTo(result.Reputation));
+            Assert.That(restored.CompletedWaves, Is.EqualTo(1));
+            Assert.That(restored.TryBeginWave(result.WaveId), Is.False);
+            Assert.That(restored.TryCompleteWave(result.WaveId, result.Coins, result.Reputation), Is.False);
+            var storeType = typeof(WaveResultsIntegration).GetNestedType("SettledRewardStore",
+                System.Reflection.BindingFlags.NonPublic);
+            var store = (IWaveRewardStore)Activator.CreateInstance(storeType, new object[] { restored });
+            string settledSave = File.ReadAllText(SavePath);
+            var flow = new WaveResultsFlow(rules, store, new VipResultView(), () => { });
+            Assert.That(flow.CompleteWave(summary).Vip.BonusCoins, Is.EqualTo(80));
+            flow.CompleteWave(summary);
+            flow.ReturnToIsland();
+            flow.CompleteWave(summary);
+            Assert.That(restored.Coins, Is.EqualTo(1000 + result.Coins));
+            Assert.That(restored.Reputation, Is.EqualTo(result.Reputation));
+            Assert.That(File.ReadAllText(SavePath), Is.EqualTo(settledSave));
+        }
+
+        sealed class VipResultView : IWaveResultsView
+        {
+            public void Show(WaveResult result) { }
+            public void Hide() { }
         }
 
         [Test]

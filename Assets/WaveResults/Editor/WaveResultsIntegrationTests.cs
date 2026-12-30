@@ -20,14 +20,133 @@ namespace ParadiseTycoon.WaveResults.Editor
     public sealed class WaveResultsIntegrationTests
     {
         static WaveResult VipExample(double vipWait, bool designateVip = true, double weight = 2,
-            double regularWait = 0, int vipRequested = 1, int vipCompleted = 1)
+            double regularWait = 0, int vipRequested = 1, int vipCompleted = 1,
+            int bonusCoins = 100, int bonusReputation = 0, double bonusMinimum = .9)
         {
             var vip = new ServiceWaveStats("restaurant", "Reštaurácia", vipRequested, vipCompleted,
                 vipWait * vipCompleted, requestWaitSeconds: Enumerable.Repeat(vipWait, vipCompleted));
             var summary = new WaveSummary("vip-example", new[] {
                 new ServiceWaveStats("hotel", "Hotel", 5, 5, regularWait * 5), vip
             }, designateVip ? "vip-guest" : null, designateVip ? new[] { vip } : null);
-            return WaveRatingCalculator.Evaluate(summary, new WaveRatingRules { VipWeight = weight });
+            return WaveRatingCalculator.Evaluate(summary, new WaveRatingRules { VipWeight = weight, VipBonusCoins = bonusCoins,
+                VipBonusReputation = bonusReputation, VipBonusMinimumSatisfaction = bonusMinimum });
+        }
+
+        [Test]
+        public void AcceptedAndRestoredShipVipReceivesTheBonusWithoutChangingDemand()
+        {
+            var offer = new ShipOffer("vip-ship", new[] { "ordinary", "vip" },
+                new[] { new[] { "hotel" }, new[] { "hotel", "restaurant" } }, 1, "investor");
+            var resolve = typeof(WaveResultsIntegration).GetMethod("VipGuestIdFromOffer",
+                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+            string VipId(ShipOffer value, string waveId) => (string)resolve.Invoke(null, new object[] { waveId, value });
+            var constructor = typeof(GuestRequestResult).GetConstructor(
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic, null,
+                new[] { typeof(string), typeof(string), typeof(int), typeof(GuestRequestState), typeof(float) }, null);
+            var requests = offer.CreatePassengers().SelectMany(guest => guest.serviceIds.Select((id, index) =>
+                (GuestRequestResult)constructor.Invoke(new object[] {
+                    guest.guestId, id, index, GuestRequestState.Completed, 0f }))).ToArray();
+            var restored = ShipOffer.FromPassengers(offer.WaveId, offer.CreatePassengers());
+            foreach (var accepted in new[] { offer, restored })
+            {
+                var result = WaveRatingCalculator.Evaluate(GuestWaveSummaryAdapter.Create(accepted.WaveId,
+                    requests, vipGuestId: VipId(accepted, accepted.WaveId)), new WaveRatingRules());
+                Assert.That(result.Vip.GuestId, Is.EqualTo("vip"));
+                Assert.That(result.Vip.CompletedCount, Is.EqualTo(2));
+                Assert.That(result.Vip.BonusCoins, Is.EqualTo(100));
+                Assert.That(result.CompletedCount, Is.EqualTo(3));
+            }
+            Assert.That(VipId(offer, "another-wave"), Is.Null);
+            Assert.That(VipId(null, offer.WaveId), Is.Null);
+            var ordinary = ShipOffer.FromPassengers("ordinary-ship", new[] {
+                new AcceptedGuest { guestId = "ordinary", serviceIds = new[] { "hotel" } } });
+            Assert.That(VipId(ordinary, ordinary.WaveId), Is.Null);
+        }
+
+        [Test]
+        public void VipBonusIsConfigurableAndIncludedInTheWaveTotals()
+        {
+            var basic = VipExample(0, bonusCoins: 0);
+            var rewarded = VipExample(0, bonusCoins: 150, bonusReputation: 3);
+            Assert.That(rewarded.Vip.IsSuccessful, Is.True);
+            Assert.That(rewarded.Vip.BonusCoins, Is.EqualTo(150));
+            Assert.That(rewarded.Vip.BonusReputation, Is.EqualTo(3));
+            Assert.That(rewarded.Coins, Is.EqualTo(basic.Coins + 150));
+            Assert.That(rewarded.Reputation, Is.EqualTo(basic.Reputation + 3));
+            Assert.That(rewarded.Satisfaction, Is.EqualTo(basic.Satisfaction));
+            Assert.That(VipExample(0, bonusCoins: 0, bonusReputation: 2).Reputation,
+                Is.EqualTo(basic.Reputation + 2), "A reputation-only bonus is supported.");
+        }
+
+        [Test]
+        public void VipBonusRequiresAllRequestsAndEnoughSatisfaction()
+        {
+            var unhappy = VipExample(30);
+            var partial = VipExample(0, vipRequested: 2, vipCompleted: 1, bonusMinimum: .5);
+            Assert.That(unhappy.Vip.BonusCoins, Is.Zero);
+            Assert.That(partial.Vip.BonusCoins, Is.Zero);
+            Assert.That(partial.Vip.IsSuccessful, Is.False);
+            Assert.That(VipExample(20, bonusMinimum: .625).Vip.BonusCoins, Is.EqualTo(100));
+            Assert.That(VipExample(20, bonusMinimum: .62500001).Vip.BonusCoins, Is.Zero);
+            var ordinary = VipExample(0, false);
+            Assert.That(ordinary.Coins, Is.EqualTo(VipExample(0, false, bonusCoins: 0).Coins));
+            Assert.That(WaveResultsPanel.VipTextFor(unhappy), Does.Contain("Bez bonusu:").And.Contain("90 %"));
+        }
+
+        [Test]
+        public void VipBonusRejectsNegativeSettingsAndOverflowBeforeSettlement()
+        {
+            Assert.Throws<ArgumentException>(() => new WaveRatingRules { VipBonusCoins = -1 }.Validate());
+            Assert.Throws<ArgumentException>(() => new WaveRatingRules { VipBonusReputation = -1 }.Validate());
+            foreach (double threshold in new[] { -.1, 1.1, double.NaN, double.PositiveInfinity })
+                Assert.Throws<ArgumentException>(() => new WaveRatingRules { VipBonusMinimumSatisfaction = threshold }.Validate());
+            Assert.Throws<OverflowException>(() => VipExample(0, bonusCoins: int.MaxValue));
+            Assert.Throws<OverflowException>(() => VipExample(0, bonusReputation: int.MaxValue));
+        }
+
+        [Test]
+        public void VipBonusIsNotRepeatedWhenResultReopensOrSettlementIsRetried()
+        {
+            var vip = new ServiceWaveStats("hotel", "Hotel", 1, 1, 0);
+            var summary = new WaveSummary("vip-once", new[] { vip }, "vip", new[] { vip });
+            var rules = new WaveRatingRules { VipBonusCoins = 80, VipBonusReputation = 2 };
+            var expected = WaveRatingCalculator.Evaluate(summary, rules);
+            var rewards = new VipTestRewards { FailAfterWrite = true };
+            var flow = new WaveResultsFlow(rules, rewards, new VipTestView(), () => { });
+            Assert.Throws<InvalidOperationException>(() => flow.CompleteWave(summary));
+            var result = flow.CompleteWave(summary);
+            flow.CompleteWave(summary);
+            flow.ReturnToIsland();
+            flow.CompleteWave(summary);
+            var reopened = new WaveResultsFlow(rules, rewards, new VipTestView(), () => { });
+            Assert.That(reopened.CompleteWave(summary), Is.SameAs(result));
+            Assert.That(rewards.Writes, Is.EqualTo(1));
+            Assert.That(rewards.Coins, Is.EqualTo(expected.Coins));
+            Assert.That(rewards.Reputation, Is.EqualTo(expected.Reputation));
+            Assert.That(result.Vip.BonusCoins, Is.EqualTo(80));
+        }
+
+        sealed class VipTestRewards : IWaveRewardStore
+        {
+            readonly System.Collections.Generic.Dictionary<string, WaveResult> saved = new();
+            public int Coins, Reputation, Writes;
+            public bool FailAfterWrite;
+            public WaveResult ApplyRewardOnce(WaveResult result)
+            {
+                if (saved.TryGetValue(result.WaveId, out var previous)) return previous;
+                Coins = checked(Coins + result.Coins);
+                Reputation = checked(Reputation + result.Reputation);
+                Writes++;
+                saved.Add(result.WaveId, result);
+                if (FailAfterWrite) { FailAfterWrite = false; throw new InvalidOperationException("Interrupted after payout."); }
+                return result;
+            }
+        }
+
+        sealed class VipTestView : IWaveResultsView
+        {
+            public void Show(WaveResult result) { }
+            public void Hide() { }
         }
 
         [Test]
@@ -65,7 +184,7 @@ namespace ParadiseTycoon.WaveResults.Editor
         }
 
         [Test]
-        public void UnfulfilledVipRequestsReduceSatisfaction()
+        public void UnfulfilledVipRequestsReduceSatisfactionAndAreExplained()
         {
             var result = VipExample(0, vipRequested: 2, vipCompleted: 1);
             Assert.That(result.Vip.Satisfaction, Is.EqualTo(.625));
