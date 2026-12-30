@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Text;
 using TMPro;
 using UnityEngine;
@@ -27,11 +28,16 @@ namespace ParadiseTycoon.Ship
         }
 
         internal void Show(ShipOffer offer, Func<string, string> displayName, string newServiceId = null,
-            Func<string, bool> queueLikely = null)
+            Func<string, bool> queueLikely = null, Func<string, string> vipName = null)
         {
             title.text = "Prichádza loď";
-            summary.text = $"Hostia: {offer.GuestCount}    Požiadavky: {offer.RequestCount}";
+            string vipCount = offer.Vip != null ? " (1 VIP)" : "";
+            summary.text = $"Hostia: {offer.GuestCount}{vipCount}    Požiadavky: {offer.RequestCount}";
             var text = new StringBuilder();
+            // SCRUM-216: the VIP and its requests are visible before the player accepts or rejects the whole ship.
+            if (offer.Vip != null)
+                text.Append("<color=#FFD86B><b>VIP – ").Append(vipName?.Invoke(offer.Vip.TypeId) ?? offer.Vip.TypeId)
+                    .Append(":</b> ").Append(string.Join(", ", offer.Vip.Requests.Select(displayName))).Append("</color>\n");
             foreach (var service in offer.RequestsPerService)
             {
                 text.Append(displayName(service.Key)).Append("  ×").Append(service.Value);

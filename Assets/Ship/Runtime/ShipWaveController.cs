@@ -439,7 +439,7 @@ namespace ParadiseTycoon.Ship
         void RefreshForecast()
         {
             if (State == ShipWaveState.Offered && CurrentOffer != null && !AwaitingResultAcknowledgement)
-                panel.Show(CurrentOffer, DisplayName, IntroducedServiceId, QueueLikely);
+                panel.Show(CurrentOffer, DisplayName, IntroducedServiceId, QueueLikely, VipName);
         }
 
         void RefreshOfferAfterPurchase()
@@ -486,7 +486,7 @@ namespace ParadiseTycoon.Ship
             else
             {
                 State = ShipWaveState.Offered;
-                panel.Show(CurrentOffer, DisplayName, IntroducedServiceId, QueueLikely);
+                panel.Show(CurrentOffer, DisplayName, IntroducedServiceId, QueueLikely, VipName);
             }
             OfferChanged?.Invoke(CurrentOffer);
         }
