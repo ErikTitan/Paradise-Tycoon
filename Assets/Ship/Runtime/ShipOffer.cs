@@ -15,12 +15,15 @@ namespace ParadiseTycoon.Ship
         readonly string[][] requests;
 
         public string WaveId { get; }
+        /// <summary>SCRUM-206: the one VIP passenger of this ship, or null for an ordinary ship.</summary>
+        public VipGuest Vip { get; }
         public int GuestCount => guestIds.Length;
         public int RequestCount { get; }
         /// <summary>Number of requests per service id, in first-seen order.</summary>
         public IReadOnlyList<KeyValuePair<string, int>> RequestsPerService { get; }
 
-        public ShipOffer(string waveId, IReadOnlyList<string> guestIds, IReadOnlyList<IReadOnlyList<string>> serviceIdsPerGuest)
+        public ShipOffer(string waveId, IReadOnlyList<string> guestIds, IReadOnlyList<IReadOnlyList<string>> serviceIdsPerGuest,
+            int vipIndex = -1, string vipType = null)
         {
             if (string.IsNullOrWhiteSpace(waveId)) throw new ArgumentException("Wave id is required.", nameof(waveId));
             if (guestIds == null || serviceIdsPerGuest == null || guestIds.Count != serviceIdsPerGuest.Count || guestIds.Count == 0)
@@ -37,24 +40,85 @@ namespace ParadiseTycoon.Ship
                 else counts[index] = new KeyValuePair<string, int>(id, counts[index].Value + 1);
             }
             RequestsPerService = counts;
+            if (vipIndex >= 0)
+            {
+                if (vipIndex >= this.guestIds.Length || string.IsNullOrWhiteSpace(vipType))
+                    throw new ArgumentException("A VIP needs a passenger and a type.");
+                Vip = new VipGuest(vipIndex, this.guestIds[vipIndex], vipType, requests[vipIndex]);
+            }
         }
+
+        /// <summary>The same ship with one passenger marked as the VIP; guests and requests stay exactly the same.</summary>
+        public ShipOffer WithVip(int guestIndex, string vipType) =>
+            new(WaveId, guestIds, requests.Select(r => (IReadOnlyList<string>)r).ToArray(), guestIndex, vipType);
 
         public IReadOnlyList<string> GetRequests(int guestIndex) => requests[guestIndex];
         public IReadOnlyList<string> GuestIds => guestIds;
 
         /// <summary>Rebuilds an accepted ship from saved passengers: same ID, guests and requests in the same order.</summary>
-        public static ShipOffer FromPassengers(string waveId, IReadOnlyList<AcceptedGuest> passengers) =>
-            new(waveId, passengers.Select(guest => guest.guestId).ToArray(),
-                passengers.Select(guest => (IReadOnlyList<string>)guest.serviceIds).ToArray());
+        /// The VIP comes back as the same passenger with the same type (SCRUM-217); it is never drawn again.
+        public static ShipOffer FromPassengers(string waveId, IReadOnlyList<AcceptedGuest> passengers)
+        {
+            int vip = -1;
+            for (int i = 0; i < passengers.Count; i++)
+                if (!string.IsNullOrEmpty(passengers[i].vipType)) { vip = i; break; }
+            return new(waveId, passengers.Select(guest => guest.guestId).ToArray(),
+                passengers.Select(guest => (IReadOnlyList<string>)guest.serviceIds).ToArray(),
+                vip, vip >= 0 ? passengers[vip].vipType : null);
+        }
 
         /// <summary>Fresh copies for the guest service, so nothing outside can change the stored offer.</summary>
         public List<AcceptedGuest> CreatePassengers()
         {
             var passengers = new List<AcceptedGuest>(guestIds.Length);
             for (int i = 0; i < guestIds.Length; i++)
-                passengers.Add(new AcceptedGuest { guestId = guestIds[i], serviceIds = (string[])requests[i].Clone() });
+                passengers.Add(new AcceptedGuest
+                {
+                    guestId = guestIds[i], serviceIds = (string[])requests[i].Clone(),
+                    vipType = Vip != null && Vip.Index == i ? Vip.TypeId : ""
+                });
             return passengers;
         }
+    }
+
+    /// <summary>SCRUM-206: the VIP passenger of a ship. The requests are the passenger's own, in visiting order.</summary>
+    public sealed class VipGuest
+    {
+        public int Index { get; }
+        public string GuestId { get; }
+        public string TypeId { get; }
+        public IReadOnlyList<string> Requests { get; }
+
+        internal VipGuest(int index, string guestId, string typeId, IReadOnlyList<string> requests)
+        {
+            Index = index;
+            GuestId = guestId;
+            TypeId = typeId;
+            Requests = requests.ToArray();
+        }
+    }
+
+    /// <summary>
+    /// A VIP type (GDD §7.4) and the services it prefers. A VIP only asks for services the resort owns, so the
+    /// preferences decide which passenger becomes the VIP, never what is requested.
+    /// </summary>
+    [Serializable]
+    public sealed class VipProfile
+    {
+        public string id;
+        public string displayName;
+        public string[] preferredServices = Array.Empty<string>();
+
+        public static VipProfile[] DefaultTable() => new[]
+        {
+            Profile("travel_blogger", "Cestovateľský bloger", "beach_bar", "pool"),
+            Profile("wedding_couple", "Svadobný pár", "restaurant", "bungalow", "spa"),
+            Profile("investor", "Investor", "hotel", "restaurant"),
+            Profile("influencer", "Influencerka", "pool", "spa", "beach_bar")
+        };
+
+        static VipProfile Profile(string id, string name, params string[] services) =>
+            new() { id = id, displayName = name, preferredServices = services };
     }
 
     /// <summary>
@@ -102,14 +166,40 @@ namespace ParadiseTycoon.Ship
     public sealed class ShipOfferGenerator
     {
         readonly Random random;
+        // SCRUM-215: a separate sequence, so VIPs never change which guests and requests a seed produces.
+        readonly Random vipRandom;
         readonly int minGuests, maxGuests, maxRequestsPerGuest;
 
         public ShipOfferGenerator(int seed, int minGuests, int maxGuests, int maxRequestsPerGuest)
         {
             random = new Random(seed);
+            vipRandom = new Random(unchecked(seed * 31 + 7));
             this.minGuests = Math.Max(1, minGuests);
             this.maxGuests = Math.Max(this.minGuests, maxGuests);
             this.maxRequestsPerGuest = Math.Max(1, maxRequestsPerGuest);
+        }
+
+        /// <summary>
+        /// SCRUM-215: with the given chance, marks one passenger as a VIP of a random type. The VIP is a guest with at
+        /// least two requests whose services best match the type's preferences, so it only asks for owned services
+        /// and the wave keeps its size. A guest carrying the newly introduced service is never chosen, so that service
+        /// keeps its mild debut demand. Returns the offer unchanged when there is no VIP.
+        /// </summary>
+        public ShipOffer WithVip(ShipOffer offer, IReadOnlyList<VipProfile> profiles, double chance, string newServiceId = null)
+        {
+            if (offer == null || offer.Vip != null || profiles == null || profiles.Count == 0) return offer;
+            if (vipRandom.NextDouble() >= chance) return offer;
+            var profile = profiles[vipRandom.Next(profiles.Count)];
+            if (profile == null || string.IsNullOrWhiteSpace(profile.id)) return offer;
+            var preferred = profile.preferredServices ?? Array.Empty<string>();
+            var candidates = Enumerable.Range(0, offer.GuestCount)
+                .Where(i => offer.GetRequests(i).Count >= 2 && (newServiceId == null || !offer.GetRequests(i).Contains(newServiceId)))
+                .ToArray();
+            if (candidates.Length == 0) return offer;
+            int Match(int guest) => offer.GetRequests(guest).Count(preferred.Contains);
+            int best = candidates.Max(Match);
+            var top = candidates.Where(i => Match(i) == best).ToArray();
+            return offer.WithVip(top[vipRandom.Next(top.Length)], profile.id);
         }
 
         /// <summary>The stable ID of a wave number, e.g. wave-003. Saved progress refers to waves by this ID.</summary>

@@ -46,6 +46,12 @@ namespace ParadiseTycoon.Ship
         [SerializeField, Min(0)] float forecastWalkSeconds = 10;
         [Tooltip("Share of a building's capacity at which the offer warns about a queue. 1 = just enough.")]
         [SerializeField, Min(.01f)] float forecastWarningLoad = 1;
+        [Header("VIP guest (SCRUM-206)")]
+        [Tooltip("Chance that an offered ship carries one VIP passenger; 0 turns VIPs off, 1 makes every ship a VIP ship.")]
+        [SerializeField, Range(0, 1)] float vipChance = .4f;
+        [Tooltip("The first wave that can carry a VIP. Wave 1 stays an ordinary introduction.")]
+        [SerializeField, Min(1)] int vipFirstWave = 2;
+        [SerializeField] VipProfile[] vipProfiles = VipProfile.DefaultTable();
         SuddenRushPanel rushPanel;
         float nextRushAttempt;
         readonly HashSet<string> warnedServices = new(StringComparer.Ordinal);
@@ -469,6 +475,9 @@ namespace ParadiseTycoon.Ship
             CurrentOffer ??= IntroducedServiceId != null
                 ? generator.NextIntroduction(services, IntroducedServiceId, WaveNumber)
                 : generator.Next(services, WaveNumber);
+            // SCRUM-215: a rejected ship is replaced by a new draw, which may or may not carry a VIP.
+            if (WaveNumber >= vipFirstWave)
+                CurrentOffer = generator.WithVip(CurrentOffer, vipProfiles, vipChance, IntroducedServiceId);
             if (CurrentOffer == null)
             {
                 State = ShipWaveState.WaitingForServices;
@@ -481,6 +490,10 @@ namespace ParadiseTycoon.Ship
             }
             OfferChanged?.Invoke(CurrentOffer);
         }
+
+        /// <summary>SCRUM-206: the Slovak name of a VIP type, or the id itself when the type is unknown.</summary>
+        public string VipName(string typeId) =>
+            vipProfiles?.FirstOrDefault(p => p != null && p.id == typeId)?.displayName ?? typeId;
 
         ResortGameState SavedProgress => upgrades != null ? upgrades.GameState : null;
 
