@@ -119,8 +119,11 @@ namespace ParadiseTycoon.Ship.Editor
                 var ships = game.Ships;
                 var offer = ships.CurrentOffer;
                 Assert.That(offer.Vip, Is.Not.Null);
-                Assert.That(game.Panel.SummaryText, Does.Contain("(1 VIP)"));
-                Assert.That(game.Panel.ServicesText, Does.Contain("VIP – " + ships.VipName(offer.Vip.TypeId)));
+                var lines = game.Panel.ServicesText.Split('\n');
+                Assert.That(lines[0], Does.Contain("VIP: " + ships.VipName(offer.Vip.TypeId)));
+                // Each VIP request is marked on its service line, and only those lines are marked.
+                var marked = lines.Skip(1).Where(line => line.Contains("VIP")).ToArray();
+                Assert.That(marked.Length, Is.EqualTo(offer.Vip.Requests.Count));
                 Assert.That(ships.VipName(offer.Vip.TypeId), Is.Not.EqualTo(offer.Vip.TypeId), "Shown by its Slovak name.");
 
                 var state = game.State;
