@@ -20,7 +20,8 @@ namespace ParadiseTycoon.WaveResults
         RectTransform safeArea, card;
         GameObject overlay;
         Text satisfaction, completed, reward, reputation, progression, explanation, energy;
-        Text suggestion;
+        Text suggestion, vipBonusCoins, vipBonusReputation;
+        RectTransform vipBonusRow, vipCoinGroup, vipReputationGroup;
         Button detail, continueButton;
         RectTransform unlockCard;
         Text unlockTitle, unlockInfo;
@@ -105,6 +106,35 @@ namespace ParadiseTycoon.WaveResults
             coin.SetShape(HudIcon.Shape.Coin);
             coin.color = new Color(1f, .75f, .29f);
             coin.raycastTarget = false;
+            vipBonusRow = CenteredRow("VipBonus", rewardRow, 48);
+            vipBonusRow.GetComponent<HorizontalLayoutGroup>().spacing = 6;
+            var bonusGap = Rect("RewardSeparation", vipBonusRow);
+            Width(bonusGap, 24);
+            var bonusTitle = Label("VipBonusTitle", vipBonusRow, "VIP bonus:", 22, 48, TextAnchor.MiddleCenter);
+            bonusTitle.color = new Color(.40f, .24f, .60f);
+            bonusTitle.fontStyle = FontStyle.Bold;
+            vipCoinGroup = CenteredRow("VipCoins", vipBonusRow, 48);
+            vipCoinGroup.GetComponent<HorizontalLayoutGroup>().spacing = 6;
+            vipBonusCoins = Label("Amount", vipCoinGroup, "", 22, 48, TextAnchor.MiddleCenter);
+            vipBonusCoins.fontStyle = FontStyle.Bold;
+            var vipCoin = Rect("Icon", vipCoinGroup);
+            Width(vipCoin, 30);
+            var vipCoinIcon = vipCoin.gameObject.AddComponent<HudIcon>();
+            vipCoinIcon.SetShape(HudIcon.Shape.Coin);
+            vipCoinIcon.color = coin.color;
+            vipCoinIcon.raycastTarget = false;
+            vipReputationGroup = CenteredRow("VipReputation", vipBonusRow, 48);
+            vipReputationGroup.GetComponent<HorizontalLayoutGroup>().spacing = 6;
+            vipBonusReputation = Label("Amount", vipReputationGroup, "", 22, 48, TextAnchor.MiddleCenter);
+            vipBonusReputation.fontStyle = FontStyle.Bold;
+            vipBonusReputation.color = bonusTitle.color;
+            var vipReputation = Rect("Icon", vipReputationGroup);
+            Width(vipReputation, 30);
+            var vipReputationIcon = vipReputation.gameObject.AddComponent<HudIcon>();
+            vipReputationIcon.SetShape(HudIcon.Shape.Resort);
+            vipReputationIcon.color = new Color(.70f, .43f, .92f);
+            vipReputationIcon.raycastTarget = false;
+            vipBonusRow.gameObject.SetActive(false);
             var gap = Rect("RewardGap", rewardRow);
             Width(gap, 20);
             reputation = Label("RewardReputation", rewardRow, "", 22, 48, TextAnchor.MiddleCenter);
@@ -300,9 +330,15 @@ namespace ParadiseTycoon.WaveResults
                 stars[i].color = i < result.Stars ? new Color(.94f, .67f, .16f) : new Color(.68f, .72f, .70f);
             satisfaction.text = "Spokojnosť: " + SatisfactionTextFor(result.Satisfaction);
             completed.text = "Vybavené požiadavky: " + result.CompletedCount + " / " + result.RequestedCount;
-            reward.text = "+" + result.Coins.ToString("N0", Format);
-            reputation.text = "+" + result.Reputation.ToString("N0", Format);
+            int bonusCoins = result.Vip?.BonusCoins ?? 0, bonusReputation = result.Vip?.BonusReputation ?? 0;
+            reward.text = "+" + (result.Coins - bonusCoins).ToString("N0", Format);
+            reputation.text = "+" + (result.Reputation - bonusReputation).ToString("N0", Format);
             energy.text = "+" + result.Energy.ToString("N0", Format);
+            vipBonusCoins.text = "+" + bonusCoins.ToString("N0", Format);
+            vipBonusReputation.text = "+" + bonusReputation.ToString("N0", Format);
+            vipCoinGroup.gameObject.SetActive(bonusCoins > 0 || bonusReputation == 0);
+            vipReputationGroup.gameObject.SetActive(bonusReputation > 0);
+            vipBonusRow.gameObject.SetActive(result.Vip != null);
             progression.text = ProgressionText?.Invoke() ?? "";
             progression.gameObject.SetActive(!string.IsNullOrEmpty(progression.text));
             hasVip = result.Vip != null;
@@ -337,6 +373,17 @@ namespace ParadiseTycoon.WaveResults
             if (result.Stars != vip.StarsWithoutModifier)
                 text.AppendLine().Append("<b>Hviezdičky:</b> ").Append(vip.StarsWithoutModifier)
                     .Append(" / 5 na ").Append(result.Stars).Append(" / 5");
+            if (!vip.IsSuccessful)
+            {
+                text.AppendLine().Append("Bez bonusu: ");
+                if (vip.UnfulfilledCount > 0) text.Append("nesplnené požiadavky");
+                if (vip.Satisfaction < vip.BonusMinimumSatisfaction)
+                {
+                    if (vip.UnfulfilledCount > 0) text.Append(" a ");
+                    text.Append("spokojnosť pod ").Append(SatisfactionTextFor(vip.BonusMinimumSatisfaction));
+                }
+                text.Append('.');
+            }
             return text.ToString();
         }
 

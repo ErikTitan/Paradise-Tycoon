@@ -81,7 +81,7 @@ namespace ParadiseTycoon.WaveResults
             ship = roots.SelectMany(root => root.GetComponentsInChildren<ShipWaveController>(true)).FirstOrDefault();
             results = gameObject.AddComponent<WaveResultsController>();
             results.Bind(guests, new SettledRewardStore(state), ReturnToIsland, DisplayName, rules, ProgressText, upgrades,
-                id => VipGuestIdForWave?.Invoke(id));
+                ResolveVipGuestId);
             rewardCalculator = CalculateReward;
             guests.CalculateWaveReward = rewardCalculator;
             reputationCalculator = (id, requests) => EvaluateOnce(id, requests).Reputation;
@@ -100,6 +100,13 @@ namespace ParadiseTycoon.WaveResults
             }
         }
 
+        string ResolveVipGuestId(string waveId) => VipGuestIdForWave != null
+            ? VipGuestIdForWave(waveId)
+            : VipGuestIdFromOffer(waveId, ship != null ? ship.CurrentOffer : null);
+
+        internal static string VipGuestIdFromOffer(string waveId, ShipOffer offer) =>
+            offer != null && offer.WaveId == waveId ? offer.Vip?.GuestId : null;
+
         string DisplayName(string id) => names.TryGetValue(id, out var name) ? name : id;
 
         int CalculateReward(string waveId, IReadOnlyList<GuestRequestResult> requests)
@@ -114,7 +121,7 @@ namespace ParadiseTycoon.WaveResults
             if (calculatedResult == null || calculatedResult.WaveId != waveId)
                 calculatedResult = WaveRatingCalculator.Evaluate(
                     GuestWaveSummaryAdapter.Create(waveId, requests, DisplayName, guests.GetQueueSeconds,
-                        VipGuestIdForWave?.Invoke(waveId)), rules);
+                        ResolveVipGuestId(waveId)), rules);
             return calculatedResult;
         }
 

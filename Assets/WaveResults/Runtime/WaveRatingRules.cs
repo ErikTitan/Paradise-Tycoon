@@ -28,6 +28,9 @@ namespace ParadiseTycoon.WaveResults
         public double OceanViewWeight = 1.5;
         // Applied only to requests belonging to the designated VIP, in addition to the service weight.
         public double VipWeight = 2;
+        public double VipBonusMinimumSatisfaction = .90;
+        public int VipBonusCoins = 100;
+        public int VipBonusReputation = 0;
         public int[] ReputationPerStar = { 0, 1, 2, 3, 5 };
 
         public void Validate()
@@ -53,6 +56,9 @@ namespace ParadiseTycoon.WaveResults
                 throw new ArgumentException("The Ocean View weight must be positive.");
             if (!Finite(VipWeight) || VipWeight <= 1)
                 throw new ArgumentException("The VIP weight must be finite and greater than one.");
+            if (!Finite(VipBonusMinimumSatisfaction) || VipBonusMinimumSatisfaction < 0 ||
+                VipBonusMinimumSatisfaction > 1 || VipBonusCoins < 0 || VipBonusReputation < 0)
+                throw new ArgumentException("VIP bonus amounts must be nonnegative and satisfaction must be within [0, 1].");
             if (CoinsPerUnit < 0 || RewardMultipliers == null || RewardMultipliers.Length != 6)
                 throw new ArgumentException("A nonnegative coin rate and six multipliers (1★ to Perfect) are required.");
             previous = 0;
@@ -157,8 +163,11 @@ namespace ParadiseTycoon.WaveResults
                 double withoutModifier = Math.Max(rules.WaveFloor, Math.Min(1,
                     pointsWithoutModifier / weightWithoutModifier));
                 double vipSatisfaction = Math.Min(1, vipPoints / vipUnits);
+                bool successful = vipCompleted == vipRequested && vipSatisfaction >= rules.VipBonusMinimumSatisfaction;
                 vip = new VipRating(summary.VipGuestId, vipRequested, vipCompleted, vipSatisfaction,
-                    rules.VipWeight, withoutModifier, StarsFor(withoutModifier, rules));
+                    rules.VipWeight, withoutModifier, StarsFor(withoutModifier, rules),
+                    rules.VipBonusMinimumSatisfaction, successful ? rules.VipBonusCoins : 0,
+                    successful ? rules.VipBonusReputation : 0);
             }
             double multiplier = rules.RewardMultipliers[perfect ? 5 : stars - 1];
             double reward = Math.Floor((double)completed * rules.CoinsPerUnit * multiplier);
@@ -168,8 +177,10 @@ namespace ParadiseTycoon.WaveResults
                 int byImpact = b.LostSatisfactionPoints.CompareTo(a.LostSatisfactionPoints);
                 return byImpact != 0 ? byImpact : StringComparer.Ordinal.Compare(a.Stats.ServiceId, b.Stats.ServiceId);
             });
-            return new WaveResult(summary.WaveId, requested, completed, satisfaction, stars, (int)reward, services,
-                rules.CalculateReputation(stars, completed), perfect: perfect, vip: vip);
+            int totalCoins = checked((int)reward + (vip?.BonusCoins ?? 0));
+            int totalReputation = checked(rules.CalculateReputation(stars, completed) + (vip?.BonusReputation ?? 0));
+            return new WaveResult(summary.WaveId, requested, completed, satisfaction, stars, totalCoins, services,
+                totalReputation, perfect: perfect, vip: vip);
         }
 
         static int StarsFor(double satisfaction, WaveRatingRules rules)

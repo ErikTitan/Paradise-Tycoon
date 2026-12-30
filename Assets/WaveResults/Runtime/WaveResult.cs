@@ -120,9 +120,14 @@ namespace ParadiseTycoon.WaveResults
         public double Weight { get; }
         public double SatisfactionWithoutModifier { get; }
         public int StarsWithoutModifier { get; }
+        public double BonusMinimumSatisfaction { get; }
+        public int BonusCoins { get; }
+        public int BonusReputation { get; }
+        public bool IsSuccessful => UnfulfilledCount == 0 && Satisfaction >= BonusMinimumSatisfaction;
 
         internal VipRating(string guestId, int requested, int completed, double satisfaction,
-            double weight, double satisfactionWithoutModifier, int starsWithoutModifier)
+            double weight, double satisfactionWithoutModifier, int starsWithoutModifier,
+            double bonusMinimumSatisfaction, int bonusCoins, int bonusReputation)
         {
             GuestId = guestId;
             RequestedCount = requested;
@@ -131,6 +136,9 @@ namespace ParadiseTycoon.WaveResults
             Weight = weight;
             SatisfactionWithoutModifier = satisfactionWithoutModifier;
             StarsWithoutModifier = starsWithoutModifier;
+            BonusMinimumSatisfaction = bonusMinimumSatisfaction;
+            BonusCoins = bonusCoins;
+            BonusReputation = bonusReputation;
         }
     }
 
