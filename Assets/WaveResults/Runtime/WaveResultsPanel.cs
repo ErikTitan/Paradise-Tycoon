@@ -28,6 +28,7 @@ namespace ParadiseTycoon.WaveResults
         ResortBuilding recommended;
         internal BuildingUpgradeController Upgrades { get; set; }
         public Func<string> ProgressionText { get; set; }
+        bool hasVip;
         Rect lastSafeArea;
         Vector2Int lastScreen;
         public event Action ReturnRequested;
@@ -94,9 +95,9 @@ namespace ParadiseTycoon.WaveResults
 
             var rewardRow = CenteredRow("RewardRow", card, 48);
             rewardRow.GetComponent<HorizontalLayoutGroup>().spacing = 8;
-            var rewardTitle = Label("RewardTitle", rewardRow, "Odmena za vlnu:", 24, 48, TextAnchor.MiddleCenter);
+            var rewardTitle = Label("RewardTitle", rewardRow, "Odmena:", 22, 48, TextAnchor.MiddleCenter);
             rewardTitle.fontStyle = FontStyle.Bold;
-            reward = Label("RewardCoins", rewardRow, "", 24, 48, TextAnchor.MiddleCenter);
+            reward = Label("RewardCoins", rewardRow, "", 22, 48, TextAnchor.MiddleCenter);
             reward.fontStyle = FontStyle.Bold;
             var coinRect = Rect("RewardCoin", rewardRow);
             Width(coinRect, 30);
@@ -106,7 +107,7 @@ namespace ParadiseTycoon.WaveResults
             coin.raycastTarget = false;
             var gap = Rect("RewardGap", rewardRow);
             Width(gap, 20);
-            reputation = Label("RewardReputation", rewardRow, "", 24, 48, TextAnchor.MiddleCenter);
+            reputation = Label("RewardReputation", rewardRow, "", 22, 48, TextAnchor.MiddleCenter);
             reputation.fontStyle = FontStyle.Bold;
             reputation.color = new Color(.40f, .24f, .60f);
             var reputationIconRect = Rect("RewardReputationIcon", rewardRow);
@@ -117,7 +118,7 @@ namespace ParadiseTycoon.WaveResults
             reputationIcon.raycastTarget = false;
             var energyGap = Rect("EnergyRewardGap", rewardRow);
             Width(energyGap, 20);
-            energy = Label("RewardEnergy", rewardRow, "", 24, 48, TextAnchor.MiddleCenter);
+            energy = Label("RewardEnergy", rewardRow, "", 22, 48, TextAnchor.MiddleCenter);
             energy.fontStyle = FontStyle.Bold;
             energy.color = new Color(.05f, .4f, .5f);
             var energyIconRect = Rect("RewardEnergyIcon", rewardRow);
@@ -304,6 +305,7 @@ namespace ParadiseTycoon.WaveResults
             energy.text = "+" + result.Energy.ToString("N0", Format);
             progression.text = ProgressionText?.Invoke() ?? "";
             progression.gameObject.SetActive(!string.IsNullOrEmpty(progression.text));
+            hasVip = result.Vip != null;
             explanation.text = ExplanationFor(result);
             PrepareUnlock();
             ShowSuggestion(result);
@@ -319,36 +321,45 @@ namespace ParadiseTycoon.WaveResults
             return percent.ToString("0.##", Format) + " %";
         }
 
+        public static string VipTextFor(WaveResult result)
+        {
+            var vip = result.Vip;
+            if (vip == null) return "";
+            var text = new StringBuilder("<b><color=#A86DE8>VIP hosť</color></b>");
+            text.AppendLine().Append("<b>Spokojnosť:</b> ").Append(SatisfactionTextFor(vip.Satisfaction))
+                .Append("    <b>Požiadavky:</b> ").Append(vip.CompletedCount).Append(" / ").Append(vip.RequestedCount);
+            if (vip.UnfulfilledCount > 0)
+                text.AppendLine().Append("Nesplnené: ").Append(vip.UnfulfilledCount);
+            if (result.Satisfaction != vip.SatisfactionWithoutModifier)
+                text.AppendLine().Append("<b>Vplyv na vlnu:</b> ")
+                    .Append(SatisfactionTextFor(vip.SatisfactionWithoutModifier)).Append(" na ")
+                    .Append(SatisfactionTextFor(result.Satisfaction));
+            if (result.Stars != vip.StarsWithoutModifier)
+                text.AppendLine().Append("<b>Hviezdičky:</b> ").Append(vip.StarsWithoutModifier)
+                    .Append(" / 5 na ").Append(result.Stars).Append(" / 5");
+            return text.ToString();
+        }
+
         public static string ExplanationFor(WaveResult result)
         {
-            var text = new StringBuilder();
-            var affected = result.ServicesByImpact.Where(service => service.LostSatisfactionPoints > .000001).ToArray();
-            var queued = result.ServicesByImpact.Where(service => service.Stats.QueueSeconds > 0)
-                .OrderByDescending(service => service.Stats.QueueSeconds)
-                .ThenBy(service => service.Stats.ServiceId, StringComparer.Ordinal).ToArray();
-            string Name(ServiceRating service) => service.Stats.DisplayName.Replace("<", "‹").Replace(">", "›");
-            string LongestWait(ServiceRating service) => service.Stats.RequestWaitSeconds.DefaultIfEmpty(0)
-                .Max().ToString("0.#", Format);
-            if (affected.Length == 0)
-                text.Append(queued.Length == 0 ? "Obsluha prebehla bez radov. Výborná obsluha!" :
-                    "Rady vznikli, ale čakanie jednotlivých hostí neznížilo spokojnosť.");
-            else
+            var text = new StringBuilder(VipTextFor(result));
+            var services = result.ServicesByImpact.Where(service => service.LostSatisfactionPoints > .000001 ||
+                service.Stats.QueueSeconds > 0).ToArray();
+            if (services.Length == 0) return text.Length == 0 ? "Bez zdržania." : text.ToString();
+            if (text.Length > 0) text.AppendLine().AppendLine();
+            bool affected = services.Any(service => service.LostSatisfactionPoints > .000001);
+            text.Append(affected ? "<b>Čakanie na služby</b>" : "<b>Rady bez poklesu spokojnosti</b>");
+            foreach (var service in services)
             {
-                text.Append("Spokojnosť znížilo čakanie pri službách:");
-                foreach (var service in affected)
-                    text.AppendLine().Append("<b>").Append(Name(service)).Append("</b>: priemerné čakanie ")
-                        .Append(service.AverageWaitSeconds.ToString("0.#", Format)).Append(" s; najdlhšie ")
-                        .Append(LongestWait(service)).Append(" s");
-            }
-            if (queued.Length > 0)
-            {
-                text.AppendLine().AppendLine().Append("<b>Rady počas vlny</b>");
-                foreach (var service in queued)
-                    text.AppendLine().Append("<b>").Append(Name(service)).Append("</b>: rad celkovo ")
-                        .Append(service.Stats.QueueSeconds.ToString("0.#", Format))
-                        .Append(" s; priemerné čakanie ")
-                        .Append(service.AverageWaitSeconds.ToString("0.#", Format)).Append(" s; najdlhšie ")
-                        .Append(LongestWait(service)).Append(" s");
+                var stats = service.Stats;
+                string name = stats.DisplayName.Replace("<", "‹").Replace(">", "›");
+                text.AppendLine().Append("<b>").Append(name).Append(":</b> ");
+                if (stats.QueueSeconds > 0)
+                    text.Append("rad ").Append(stats.QueueSeconds.ToString("0.#", Format)).Append(" s, ");
+                text.Append("najdlhšie ").Append(stats.RequestWaitSeconds.DefaultIfEmpty(0).Max().ToString("0.#", Format))
+                    .Append(" s");
+                int unfulfilled = stats.RequestedCount - stats.CompletedCount;
+                if (unfulfilled > 0) text.Append("; nesplnené ").Append(unfulfilled);
             }
             return text.ToString();
         }
@@ -372,7 +383,7 @@ namespace ParadiseTycoon.WaveResults
             Canvas.ForceUpdateCanvases();
             unlockCard.sizeDelta = new Vector2(Mathf.Min(680, safeArea.rect.width - 32), 320);
             card.sizeDelta = new Vector2(Mathf.Min(850, Mathf.Max(320, safeArea.rect.width - 32)),
-                Mathf.Min(recommended != null ? 620 : 550, Mathf.Max(400, safeArea.rect.height - 32)));
+                Mathf.Min((recommended != null ? 620 : 550) + (hasVip ? 90 : 0), Mathf.Max(400, safeArea.rect.height - 32)));
             Canvas.ForceUpdateCanvases();
         }
 

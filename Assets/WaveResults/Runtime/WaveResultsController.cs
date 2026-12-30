@@ -13,14 +13,15 @@ namespace ParadiseTycoon.WaveResults
         WaveResultsPanel panel;
         WaveResultsFlow flow;
         WaveSummary pending;
-        Func<string, string> serviceName;
+        Func<string, string> serviceName, vipGuestIdForWave;
         bool handling;
         public WaveResult Current => flow?.Current;
         public event Action<Exception> ResultFailed;
 
         public void Bind(GuestServiceController source, IWaveRewardStore rewards,
             Action returnToIsland, Func<string, string> displayName = null, WaveRatingRules ratingRules = null,
-            Func<string> progressionText = null, BuildingUpgradeController upgrades = null)
+            Func<string> progressionText = null, BuildingUpgradeController upgrades = null,
+            Func<string, string> vipGuestIdForWave = null)
         {
             if (source == null) throw new ArgumentNullException(nameof(source));
             if (rewards == null) throw new ArgumentNullException(nameof(rewards));
@@ -30,6 +31,7 @@ namespace ParadiseTycoon.WaveResults
             if (guestService != null) guestService.WaveCompleted -= OnWaveCompleted;
             guestService = source;
             serviceName = displayName;
+            this.vipGuestIdForWave = vipGuestIdForWave;
             if (ratingRules != null) rules = ratingRules;
             rules.Validate();
             if (panel == null)
@@ -49,7 +51,8 @@ namespace ParadiseTycoon.WaveResults
             {
                 if (pending != null && !StringComparer.Ordinal.Equals(pending.WaveId, waveId))
                     throw new InvalidOperationException("A previous wave result is still pending.");
-                pending = GuestWaveSummaryAdapter.Create(waveId, requests, serviceName, guestService.GetQueueSeconds);
+                pending = GuestWaveSummaryAdapter.Create(waveId, requests, serviceName, guestService.GetQueueSeconds,
+                    vipGuestIdForWave?.Invoke(waveId));
                 if (isActiveAndEnabled) RetryPendingResult();
             }
             catch (Exception exception)

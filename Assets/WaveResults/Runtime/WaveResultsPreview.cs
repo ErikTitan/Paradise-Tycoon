@@ -36,6 +36,19 @@ namespace ParadiseTycoon.WaveResults.Editor
             flow.CompleteWave(lastSummary);
         }
 
+        void ShowVipWave(int scenario)
+        {
+            bool hasVip = scenario != 0;
+            double wait = scenario == 2 ? 30 : 0;
+            var vipService = new ServiceWaveStats("restaurant", "Reštaurácia", 2, 2, wait * 2,
+                requestWaitSeconds: new[] { wait, wait });
+            lastSummary = new WaveSummary(Guid.NewGuid().ToString("N"), new[] {
+                new ServiceWaveStats("hotel", "Hotel", 8, 8, 40,
+                    requestWaitSeconds: new[] { 0d, 0, 0, 0, 0, 0, 20, 20 }), vipService
+            }, hasVip ? "preview-vip" : null, hasVip ? new[] { vipService } : null);
+            flow.CompleteWave(lastSummary);
+        }
+
         void OnGUI()
         {
             var style = new GUIStyle(GUI.skin.label) { fontSize = 16 };
@@ -49,6 +62,9 @@ namespace ParadiseTycoon.WaveResults.Editor
             }
             if (GUI.Button(new Rect(16, 45, 230, 42), "Spustiť rýchlu ukážkovú vlnu")) ShowWave(false);
             if (GUI.Button(new Rect(260, 45, 260, 42), "Spustiť preťaženú ukážkovú vlnu")) ShowWave(true);
+            if (GUI.Button(new Rect(16, 100, 220, 42), "Bez VIP")) ShowVipWave(0);
+            if (GUI.Button(new Rect(250, 100, 220, 42), "Spokojný VIP")) ShowVipWave(1);
+            if (GUI.Button(new Rect(484, 100, 220, 42), "Nespokojný VIP")) ShowVipWave(2);
         }
 
         void OnDestroy()

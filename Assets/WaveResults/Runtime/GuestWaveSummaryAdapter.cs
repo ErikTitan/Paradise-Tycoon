@@ -8,7 +8,7 @@ namespace ParadiseTycoon.WaveResults
     public static class GuestWaveSummaryAdapter
     {
         public static WaveSummary Create(string waveId, IReadOnlyList<GuestRequestResult> requests,
-            Func<string, string> serviceName = null, Func<string, float> queueSeconds = null)
+            Func<string, string> serviceName = null, Func<string, float> queueSeconds = null, string vipGuestId = null)
         {
             if (requests == null) throw new ArgumentNullException(nameof(requests));
             var groups = new SortedDictionary<string, List<GuestRequestResult>>(StringComparer.Ordinal);
@@ -30,7 +30,10 @@ namespace ParadiseTycoon.WaveResults
                     groups.Add(request.ServiceId, group = new List<GuestRequestResult>());
                 group.Add(request);
             }
+            if (vipGuestId != null && (string.IsNullOrWhiteSpace(vipGuestId) || !identities.ContainsKey(vipGuestId)))
+                throw new ArgumentException("The designated VIP must be a guest in this wave.");
             var services = new List<ServiceWaveStats>();
+            var vipServices = new List<ServiceWaveStats>();
             foreach (var entry in groups)
             {
                 entry.Value.Sort((a, b) => {
@@ -58,8 +61,15 @@ namespace ParadiseTycoon.WaveResults
                     string.IsNullOrWhiteSpace(name) ? entry.Key : name,
                     entry.Value.Count, entry.Value.Count, wait, queueDuration,
                     entry.Value.Select(request => (double)request.WaitSeconds)));
+                if (vipGuestId == null) continue;
+                var vipRequests = entry.Value.Where(request => request.GuestId == vipGuestId).ToArray();
+                if (vipRequests.Length > 0)
+                    vipServices.Add(new ServiceWaveStats(entry.Key,
+                        string.IsNullOrWhiteSpace(name) ? entry.Key : name,
+                        vipRequests.Length, vipRequests.Length, vipRequests.Sum(request => (double)request.WaitSeconds),
+                        requestWaitSeconds: vipRequests.Select(request => (double)request.WaitSeconds)));
             }
-            return new WaveSummary(waveId, services);
+            return new WaveSummary(waveId, services, vipGuestId, vipGuestId == null ? null : vipServices);
         }
     }
 }

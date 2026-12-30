@@ -19,6 +19,126 @@ namespace ParadiseTycoon.WaveResults.Editor
 {
     public sealed class WaveResultsIntegrationTests
     {
+        static WaveResult VipExample(double vipWait, bool designateVip = true, double weight = 2,
+            double regularWait = 0, int vipRequested = 1, int vipCompleted = 1)
+        {
+            var vip = new ServiceWaveStats("restaurant", "Reštaurácia", vipRequested, vipCompleted,
+                vipWait * vipCompleted, requestWaitSeconds: Enumerable.Repeat(vipWait, vipCompleted));
+            var summary = new WaveSummary("vip-example", new[] {
+                new ServiceWaveStats("hotel", "Hotel", 5, 5, regularWait * 5), vip
+            }, designateVip ? "vip-guest" : null, designateVip ? new[] { vip } : null);
+            return WaveRatingCalculator.Evaluate(summary, new WaveRatingRules { VipWeight = weight });
+        }
+
+        [Test]
+        public void VipWeightChangesOnlyTheDesignatedGuestsContribution()
+        {
+            var ordinary = VipExample(30, false);
+            var unhappy = VipExample(30);
+            var stronger = VipExample(30, weight: 4);
+            Assert.That(ordinary.Satisfaction, Is.EqualTo(5.25 / 6).Within(1e-12));
+            Assert.That(unhappy.Satisfaction, Is.EqualTo(5.5 / 7).Within(1e-12));
+            Assert.That(ordinary.Stars, Is.EqualTo(4));
+            Assert.That(unhappy.Stars, Is.EqualTo(3));
+            Assert.That(stronger.Satisfaction, Is.LessThan(unhappy.Satisfaction));
+            Assert.That(unhappy.Vip.Satisfaction, Is.EqualTo(.25));
+            Assert.That(unhappy.Vip.SatisfactionWithoutModifier, Is.EqualTo(ordinary.Satisfaction));
+            Assert.That(unhappy.RequestedCount, Is.EqualTo(ordinary.RequestedCount));
+            Assert.That(unhappy.CompletedCount, Is.EqualTo(ordinary.CompletedCount));
+            Assert.That(ordinary.Vip, Is.Null);
+            Assert.That(unhappy.ServicesByImpact[0].Stats.ServiceId, Is.EqualTo("restaurant"));
+        }
+
+        [Test]
+        public void SatisfiedVipCanImproveRatingWhileAnAbsentVipChangesNothing()
+        {
+            var ordinary = VipExample(0, false, regularWait: 20);
+            var happy = VipExample(0, regularWait: 20);
+            Assert.That(happy.Vip.Satisfaction, Is.EqualTo(1));
+            Assert.That(happy.Satisfaction, Is.EqualTo(5.125 / 7).Within(1e-12));
+            Assert.That(happy.Satisfaction, Is.GreaterThan(ordinary.Satisfaction));
+            Assert.That(happy.Stars, Is.EqualTo(3));
+            Assert.That(happy.Vip.StarsWithoutModifier, Is.EqualTo(2));
+            var noVipWithOtherWeight = VipExample(0, false, weight: 9, regularWait: 20);
+            Assert.That(noVipWithOtherWeight.Satisfaction, Is.EqualTo(ordinary.Satisfaction));
+            Assert.That(noVipWithOtherWeight.Coins, Is.EqualTo(ordinary.Coins));
+        }
+
+        [Test]
+        public void UnfulfilledVipRequestsReduceSatisfaction()
+        {
+            var result = VipExample(0, vipRequested: 2, vipCompleted: 1);
+            Assert.That(result.Vip.Satisfaction, Is.EqualTo(.625));
+            Assert.That(result.Vip.RequestedCount, Is.EqualTo(2));
+            Assert.That(result.Vip.CompletedCount, Is.EqualTo(1));
+            Assert.That(result.Vip.UnfulfilledCount, Is.EqualTo(1));
+            Assert.That(result.Satisfaction, Is.EqualTo(7.5 / 9).Within(1e-12));
+            Assert.That(result.IsPerfect, Is.False);
+            string text = WaveResultsPanel.VipTextFor(result);
+            Assert.That(text, Does.Contain("62,5 %").And.Contain("1 / 2").And.Contain("Nesplnené: 1"));
+        }
+
+        [Test]
+        public void VipIdentityIsPreservedByTheRequestAdapterWithoutDuplicatingDemand()
+        {
+            GuestRequestResult Request(string guest, string service, int index, float wait)
+            {
+                var constructor = typeof(GuestRequestResult).GetConstructor(
+                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic, null,
+                    new[] { typeof(string), typeof(string), typeof(int), typeof(GuestRequestState), typeof(float) }, null);
+                return (GuestRequestResult)constructor.Invoke(new object[] {
+                    guest, service, index, GuestRequestState.Completed, wait });
+            }
+            var requests = new[] {
+                Request("ordinary", "hotel", 0, 0), Request("vip", "hotel", 0, 30),
+                Request("vip", "restaurant", 1, 0)
+            };
+            var summary = GuestWaveSummaryAdapter.Create("vip-adapter", requests, vipGuestId: "vip");
+            var result = WaveRatingCalculator.Evaluate(summary, new WaveRatingRules());
+            Assert.That(result.RequestedCount, Is.EqualTo(3));
+            Assert.That(result.CompletedCount, Is.EqualTo(3));
+            Assert.That(result.Vip.GuestId, Is.EqualTo("vip"));
+            Assert.That(result.Vip.RequestedCount, Is.EqualTo(2));
+            Assert.That(result.Vip.Satisfaction, Is.EqualTo(.625));
+            Assert.Throws<ArgumentException>(() => GuestWaveSummaryAdapter.Create("bad-vip", requests, vipGuestId: "missing"));
+            Array.Reverse(requests);
+            var reordered = WaveRatingCalculator.Evaluate(
+                GuestWaveSummaryAdapter.Create("vip-adapter", requests, vipGuestId: "vip"), new WaveRatingRules());
+            Assert.That(reordered.Satisfaction, Is.EqualTo(result.Satisfaction));
+        }
+
+        [Test]
+        public void VipSettingsAndStatisticsRejectInvalidOrInflatedInputs()
+        {
+            foreach (double weight in new[] { double.NaN, double.PositiveInfinity, 0, 1, -2 })
+                Assert.Throws<ArgumentException>(() => new WaveRatingRules { VipWeight = weight }.Validate());
+            var all = new[] { new ServiceWaveStats("hotel", "Hotel", 2, 1, 0) };
+            Assert.Throws<ArgumentException>(() => new WaveSummary("bad-vip", all, "vip"));
+            Assert.Throws<ArgumentException>(() => new WaveSummary("bad-vip", all, "vip", new[] {
+                new ServiceWaveStats("hotel", "Hotel", 3, 1, 0) }));
+            Assert.Throws<ArgumentException>(() => new WaveSummary("bad-vip", all, "vip", new[] {
+                new ServiceWaveStats("hotel", "Hotel", 1, 1, 30) }));
+            Assert.Throws<ArgumentException>(() => new WaveSummary("bad-vip", all, "vip", new[] {
+                new ServiceWaveStats("pool", "Bazén", 1, 1, 0) }));
+        }
+
+        [Test]
+        public void VipResultExplainsTheModifierAndDisappearsForAnOrdinaryShip()
+        {
+            var result = VipExample(30);
+            string text = WaveResultsPanel.ExplanationFor(result);
+            Assert.That(text, Does.Contain("VIP hosť").And.Contain("Spokojnosť:</b> 25 %"));
+            Assert.That(text, Does.Contain("Vplyv na vlnu:</b> 87,5 % na 78,57 %"));
+            Assert.That(text, Does.Contain("Hviezdičky:</b> 4 / 5 na 3 / 5"));
+            Assert.That(WaveResultsPanel.VipTextFor(VipExample(30, false)), Is.Empty);
+            Assert.That(WaveResultsPanel.ExplanationFor(VipExample(30, false)), Does.Not.Contain("VIP"));
+            var settled = (WaveResult)typeof(WaveResult).GetMethod("WithEnergy",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
+                .Invoke(result, new object[] { 5 });
+            Assert.That(settled.Vip, Is.SameAs(result.Vip));
+            Assert.That(settled.Energy, Is.EqualTo(5));
+        }
+
         [Test]
         public void ResultListsEveryQueuedServiceEvenWhenWaitingDidNotReduceSatisfaction()
         {
@@ -34,7 +154,7 @@ namespace ParadiseTycoon.WaveResults.Editor
             string explanation = WaveResultsPanel.ExplanationFor(result);
             foreach (var service in stats) Assert.That(explanation, Does.Contain(service.DisplayName));
             Assert.That(explanation, Does.Contain("35,5 s"));
-            Assert.That(explanation, Does.Contain("neznížilo spokojnosť"));
+            Assert.That(explanation, Does.Contain("bez poklesu spokojnosti"));
             Assert.That(explanation, Does.Not.Contain("bez radov"));
         }
 
