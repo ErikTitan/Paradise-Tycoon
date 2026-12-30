@@ -52,6 +52,8 @@ namespace ParadiseTycoon.Guests
     {
         public string guestId;
         public string[] serviceIds;
+        // SCRUM-206: VIP type id (e.g. "investor"); empty or null for an ordinary guest. At most one VIP per ship.
+        public string vipType = "";
     }
 
     public readonly struct GuestRequestResult
