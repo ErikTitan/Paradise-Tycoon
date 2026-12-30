@@ -269,10 +269,14 @@ namespace ParadiseTycoon.GameState
                         boost.secondsLeft < 0 || boost.secondsLeft > EnergySettings.duration) return false;
                 ids.Clear();
             }
+            // SCRUM-217: a ship carries at most one VIP; saves made before VIPs have none.
+            int vips = 0;
             foreach (var passenger in wave.passengers)
             {
                 if (passenger == null || string.IsNullOrWhiteSpace(passenger.guestId) || !ids.Add(passenger.guestId) ||
                     passenger.serviceIds == null || passenger.serviceIds.Length == 0) return false;
+                if (!string.IsNullOrEmpty(passenger.vipType) && (string.IsNullOrWhiteSpace(passenger.vipType) || ++vips > 1))
+                    return false;
                 foreach (string serviceId in passenger.serviceIds)
                     if (string.IsNullOrEmpty(serviceId) || !catalog.ContainsKey(serviceId)) return false;
             }
